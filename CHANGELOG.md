@@ -24,6 +24,7 @@ Adds audio layering to `AudioEditor`, the way `VideoEditor` already layers extra
 ### Fixed
 
 - Calling `addSource` again with the same file right after the first call finished (for example, one sound effect on two layers) no longer drops the second clip.
+- `VideoRecorder` no longer opens the screen-share picker a second time when you cancel it (or the page is not allowed to capture) while system audio is on. It still retries without audio when the browser rejects only the audio request.
 
 ## [0.5.0] - 2026-09-22
 

@@ -58,11 +58,19 @@ export async function requestDisplay(withAudio: boolean): Promise<MediaStream> {
       audio: withAudio ? displayAudioConstraints() : false,
     });
   } catch (error) {
-    if (withAudio) {
+    // Retry without audio only when the browser rejected the audio request.
+    // A cancel or permission denial must not open the share picker again.
+    if (withAudio && !isUserRefusal(error)) {
       return navigator.mediaDevices.getDisplayMedia({ video, audio: false });
     }
     throw error;
   }
+}
+
+/** The user cancelled the picker or the page is not allowed to capture. */
+export function isUserRefusal(error: unknown): boolean {
+  const name = (error as { name?: unknown } | null)?.name;
+  return name === "NotAllowedError" || name === "SecurityError";
 }
 
 export function liveAudioTracks(stream: MediaStream | null): MediaStreamTrack[] {
