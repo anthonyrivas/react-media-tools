@@ -218,7 +218,7 @@ audioRef.current?.getLastRecording();
 />
 ```
 
-You can also skip `sources` and call `addSource` on the handle (including from `onRecordingStop`). Dropping a video or audio file onto the editor has the same effect. Audio files (and audio-only blobs) go on a second timeline track under the picture. The `sources` prop is ingested when it changes. Pass a stable `id` or the same `Blob` instance if that array is recreated on render, or you will append duplicate clips.
+You can also skip `sources` and call `addSource` on the handle (including from `onRecordingStop`). Dropping a video or audio file onto the editor has the same effect. Audio files (and audio-only blobs) go on a second timeline track under the picture. When the `sources` prop changes, only entries the editor has not seen before are ingested; an entry is the same if it has the same `id`, or, without an `id`, the same `Blob` instance. So an array recreated on every render is fine as long as it keeps those. A new `Blob` with no `id` counts as a new source.
 
 ### Behavior
 
