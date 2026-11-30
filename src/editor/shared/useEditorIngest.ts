@@ -118,6 +118,9 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
       setError(null);
       try {
         const loaded = await createRef.current(item, id, Object.keys(sourcesRef.current).length + 1, name);
+        // Record it now, not on the next render, so an awaited second addSource
+        // of the same file (e.g. one sound effect on two layers) reuses it.
+        sourcesRef.current = { ...sourcesRef.current, [id]: loaded };
         setSourceMap((current) => ({ ...current, [id]: loaded }));
         onSourceRef.current(loaded, sourceOptions);
         void extractPeaks(item.file).then((peaks) => {

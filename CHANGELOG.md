@@ -21,6 +21,10 @@ Adds audio layering to `AudioEditor`, the way `VideoEditor` already layers extra
 - `AudioEditor` timeline length, playhead, and export now run to the end of the last layer when it outlasts the main track. With no layers, export is unchanged.
 - Video and audio editors share the extra-audio preview hook, the stem mixer used for export, and the hidden `<audio>` elements for extra clips.
 
+### Fixed
+
+- Calling `addSource` again with the same file right after the first call finished (for example, one sound effect on two layers) no longer drops the second clip.
+
 ## [0.5.0] - 2026-09-22
 
 Internal cleanup so the editors and timeline are easier to change and test. Behavior is meant to stay the same.
