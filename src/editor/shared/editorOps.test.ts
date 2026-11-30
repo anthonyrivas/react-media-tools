@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { EditorClip } from "../../types";
 import {
   clipsForVideoExport,
+  sourceFileFor,
   duplicateAfterSelected,
   extraAudioClip,
   moveClipToLayer,
@@ -118,6 +119,23 @@ describe("editorOps", () => {
     expect(payload.height).toBe(360);
     expect(payload.clips[0]).toMatchObject({ muted: true, inMs: 0, outMs: 1000 });
     expect(payload.clips[1]).toMatchObject({ kind: "audio", startMs: 200, muted: false });
+  });
+
+  it("refuses to export a clip whose source file is missing", () => {
+    const file = new Blob(["v"]);
+    const clips: EditorClip[] = [
+      { id: "v", sourceId: "src", inMs: 0, outMs: 1000 },
+      extraAudioClip("gone", 800, 0, "a"),
+    ];
+    expect(() => clipsForVideoExport(clips, { src: { file, width: 640, height: 360 } })).toThrow(
+      /source file is not loaded/,
+    );
+  });
+
+  it("returns the loaded file for a clip", () => {
+    const file = new Blob(["v"]);
+    expect(sourceFileFor({ src: { file } }, { id: "v", sourceId: "src", inMs: 0, outMs: 1 })).toBe(file);
+    expect(() => sourceFileFor({ src: {} }, { id: "v", sourceId: "src", inMs: 0, outMs: 1 })).toThrow();
   });
 
   it("clears the fades at the cut when asked", () => {

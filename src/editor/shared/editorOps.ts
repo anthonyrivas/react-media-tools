@@ -288,6 +288,16 @@ export function seekAfterRemove(
   return clipStartMs(clips, Math.min(index, clips.length - 1));
 }
 
+/**
+ * The loaded file behind a clip. Throws instead of exporting an empty stand-in,
+ * which would silently drop the clip's picture or sound from the output.
+ */
+export function sourceFileFor(files: Record<string, { file?: Blob } | undefined>, clip: EditorClip): Blob {
+  const file = files[clip.sourceId]?.file;
+  if (!file) throw new Error("A clip's source file is not loaded, so the timeline cannot be exported.");
+  return file;
+}
+
 export function clipsForVideoExport(
   clips: EditorClip[],
   files: Record<string, { file?: Blob; width?: number; height?: number }>,
@@ -310,7 +320,7 @@ export function clipsForVideoExport(
   const first = files[picture[0]?.sourceId ?? ""];
   return {
     clips: clips.map((clip) => ({
-      file: files[clip.sourceId]?.file ?? new Blob(),
+      file: sourceFileFor(files, clip),
       inMs: clip.inMs,
       outMs: clip.outMs,
       volume: clip.volume,
