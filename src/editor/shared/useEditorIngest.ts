@@ -102,6 +102,14 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
   const onSourceRef = useRef(options.onSource);
   createRef.current = options.createSource;
   onSourceRef.current = options.onSource;
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const addSource = useCallback(
     async (input: EditorInput | Blob, name?: string, sourceOptions?: AddSourceOptions) => {
@@ -118,6 +126,11 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
       setError(null);
       try {
         const loaded = await createRef.current(item, id, Object.keys(sourcesRef.current).length + 1, name);
+        if (!mountedRef.current) {
+          // The editor went away while this file was loading; nothing will release it later.
+          URL.revokeObjectURL(loaded.url);
+          return;
+        }
         // Record it now, not on the next render, so an awaited second addSource
         // of the same file (e.g. one sound effect on two layers) reuses it.
         sourcesRef.current = { ...sourcesRef.current, [id]: loaded };
