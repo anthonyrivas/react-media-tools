@@ -23,7 +23,7 @@ describe("useEditorIngest", () => {
         sourcesRef,
         knownIds: { current: new Set<string>() },
         setSourceMap: vi.fn(),
-        setBusy: vi.fn(),
+        beginBusy: () => () => undefined,
         setError: vi.fn(),
         report: vi.fn(),
         createSource,

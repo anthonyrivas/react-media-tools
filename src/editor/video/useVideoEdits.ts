@@ -57,7 +57,7 @@ type VideoEdits = {
   seek: (ms: number) => number;
   queueScrub: (ms: number) => void;
   connectGraph: () => void;
-  setBusy: (busy: boolean) => void;
+  beginBusy: () => () => void;
   setProgress: (progress: number | null) => void;
   setError: (error: string | null) => void;
   setLastExport: (result: ExportResult | null) => void;
@@ -95,7 +95,7 @@ export function useVideoEdits({
   seek,
   queueScrub,
   connectGraph,
-  setBusy,
+  beginBusy,
   setProgress,
   setError,
   setLastExport,
@@ -104,6 +104,8 @@ export function useVideoEdits({
   onExport,
 }: VideoEdits) {
   const trimBeforeRef = useRef<EditorSnapshot | null>(null);
+  // Guards the imperative export too, which the disabled button does not cover.
+  const exportingRef = useRef(false);
   const moveBeforeRef = useRef<EditorSnapshot | null>(null);
 
   const appendClip = useCallback(
@@ -307,8 +309,9 @@ export function useVideoEdits({
   }, [clipsRef, forgetThumb, playheadRef, recordHistory, seek, selectedIdRef, setClips, setSelectedId]);
 
   const exportVideo = useCallback(async () => {
-    if (!videoTrackClips(clips).length) return null;
-    setBusy(true);
+    if (!videoTrackClips(clips).length || exportingRef.current) return null;
+    exportingRef.current = true;
+    const endBusy = beginBusy();
     setProgress(0);
     setError(null);
     try {
@@ -321,10 +324,11 @@ export function useVideoEdits({
       report(err);
       return null;
     } finally {
-      setBusy(false);
+      exportingRef.current = false;
+      endBusy();
       setProgress(null);
     }
-  }, [clips, onExport, report, setBusy, setError, setLastExport, setProgress, sourceMap]);
+  }, [clips, beginBusy, onExport, report, setError, setLastExport, setProgress, sourceMap]);
 
   const download = useCallback(
     (filename?: string) => {

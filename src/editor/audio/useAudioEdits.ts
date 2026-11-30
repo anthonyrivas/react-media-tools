@@ -49,7 +49,7 @@ type AudioEdits = {
   syncToPlayhead: (ms: number, autoplay: boolean) => Promise<void>;
   seek: (ms: number) => number;
   queueScrub: (ms: number) => void;
-  setBusy: (busy: boolean) => void;
+  beginBusy: () => () => void;
   setProgress: (progress: number | null) => void;
   setError: (error: string | null) => void;
   setLastExport: (result: ExportResult | null) => void;
@@ -81,7 +81,7 @@ export function useAudioEdits({
   syncToPlayhead,
   seek,
   queueScrub,
-  setBusy,
+  beginBusy,
   setProgress,
   setError,
   setLastExport,
@@ -90,6 +90,8 @@ export function useAudioEdits({
   onExport,
 }: AudioEdits) {
   const trimBeforeRef = useRef<EditorSnapshot | null>(null);
+  // Guards the imperative export too, which the disabled button does not cover.
+  const exportingRef = useRef(false);
   const moveBeforeRef = useRef<EditorSnapshot | null>(null);
 
   const appendClip = useCallback(
@@ -306,8 +308,9 @@ export function useAudioEdits({
   }, [clipsRef, playheadRef, recordHistory, seek, selectedIdRef, setClips, setSelectedId]);
 
   const exportAudio = useCallback(async () => {
-    if (!clips.length) return null;
-    setBusy(true);
+    if (!clips.length || exportingRef.current) return null;
+    exportingRef.current = true;
+    const endBusy = beginBusy();
     setProgress(0);
     setError(null);
     try {
@@ -325,10 +328,11 @@ export function useAudioEdits({
       report(err);
       return null;
     } finally {
-      setBusy(false);
+      exportingRef.current = false;
+      endBusy();
       setProgress(null);
     }
-  }, [clips, onExport, report, setBusy, setError, setLastExport, setProgress, sourceMap]);
+  }, [clips, beginBusy, onExport, report, setError, setLastExport, setProgress, sourceMap]);
 
   const download = useCallback(
     (filename?: string) => {

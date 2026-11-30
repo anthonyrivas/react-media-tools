@@ -101,7 +101,7 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     onChange,
     timelineEndMs: timelineDuration,
   });
-  const { busy, setBusy, progress, setProgress, error, setError, lastExport, setLastExport, report } =
+  const { busy, beginBusy, progress, setProgress, error, setError, lastExport, setLastExport, report } =
     useEditorStatus(onError);
   const fileRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -158,7 +158,7 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     syncToPlayhead,
     seek,
     queueScrub,
-    setBusy,
+    beginBusy,
     setProgress,
     setError,
     setLastExport,
@@ -171,7 +171,7 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     sourcesRef,
     knownIds,
     setSourceMap,
-    setBusy,
+    beginBusy,
     setError,
     report,
     createSource: createAudioSource,
@@ -190,7 +190,7 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
       recordHistory,
       patchClip: edits.patchClip,
       report,
-      setBusy,
+      beginBusy,
       setError,
     });
   const drop = useFileDrop((fileList, event) => {

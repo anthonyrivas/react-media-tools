@@ -95,7 +95,7 @@ export const VideoEditor = forwardRef<VideoEditorHandle, VideoEditorProps>(
       timelineEndMs: timelineDuration,
       onApplySnapshot: applySnapshot,
     });
-    const { busy, setBusy, progress, setProgress, error, setError, lastExport, setLastExport, report } =
+    const { busy, beginBusy, progress, setProgress, error, setError, lastExport, setLastExport, report } =
       useEditorStatus(onError);
     const fileRef = useRef<HTMLInputElement>(null);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -159,7 +159,7 @@ export const VideoEditor = forwardRef<VideoEditorHandle, VideoEditorProps>(
       seek,
       queueScrub,
       connectGraph,
-      setBusy,
+      beginBusy,
       setProgress,
       setError,
       setLastExport,
@@ -172,7 +172,7 @@ export const VideoEditor = forwardRef<VideoEditorHandle, VideoEditorProps>(
       sourcesRef,
       knownIds,
       setSourceMap,
-      setBusy,
+      beginBusy,
       setError,
       report,
       createSource: createVideoSource,
@@ -191,7 +191,7 @@ export const VideoEditor = forwardRef<VideoEditorHandle, VideoEditorProps>(
         recordHistory,
         patchClip: edits.patchClip,
         report,
-        setBusy,
+        beginBusy,
         setError,
         canMix: (clip) =>
           clipHasPlayableAudio(clipsRef.current, clip, sourcesRef.current[clip.sourceId]?.hasAudio !== false),

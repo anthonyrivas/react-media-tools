@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -215,5 +215,61 @@ describe("AudioEditor", () => {
 
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Move to main track" })).toBeInTheDocument());
+  });
+
+  it("runs one export at a time, even from the handle", async () => {
+    const ref = createRef<AudioEditorHandle>();
+    let finish: (value: typeof exported) => void = () => undefined;
+    exportAudioTimeline.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(<AudioEditor ref={ref} />);
+    await ref.current?.addSource({ file: new Blob(["take"], { type: "audio/webm" }), name: "Take" });
+
+    let first: Promise<unknown> | undefined;
+    let second: Promise<unknown> | undefined;
+    act(() => {
+      first = ref.current?.exportAudio();
+      second = ref.current?.exportAudio();
+    });
+    await expect(second).resolves.toBeNull();
+    finish(exported);
+    await expect(first).resolves.toBe(exported);
+    expect(exportAudioTimeline).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays busy until every running task finishes", async () => {
+    const ref = createRef<AudioEditorHandle>();
+    let finish: (value: typeof exported) => void = () => undefined;
+    exportAudioTimeline.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(<AudioEditor ref={ref} />);
+    await ref.current?.addSource({ file: new Blob(["one"], { type: "audio/webm" }), name: "One" });
+
+    let exporting: Promise<unknown> | undefined;
+    act(() => {
+      exporting = ref.current?.exportAudio();
+    });
+    const exportButton = screen.getByRole("button", { name: /^Export/ });
+    expect(exportButton).toBeDisabled();
+
+    // A file that finishes loading mid-export must not re-enable Export.
+    await act(async () => {
+      await ref.current?.addSource({ file: new Blob(["two"], { type: "audio/webm" }), name: "Two" });
+    });
+    expect(exportButton).toBeDisabled();
+
+    await act(async () => {
+      finish(exported);
+      await exporting;
+    });
+    expect(exportButton).toBeEnabled();
   });
 });
