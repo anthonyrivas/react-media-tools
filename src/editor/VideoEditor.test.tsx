@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -455,5 +455,35 @@ describe("VideoEditor", () => {
       expect(audios).toHaveLength(2);
       expect(audios[1]?.startMs).toBe((audios[0]?.startMs ?? 0) + (audios[0]?.outMs ?? 0) - (audios[0]?.inMs ?? 0));
     });
+  });
+
+  it("runs one export at a time, even from the handle", async () => {
+    const ref = createRef<VideoEditorHandle>();
+    let finish: (value: typeof exported) => void = () => undefined;
+    exportTimeline.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    render(<VideoEditor ref={ref} />);
+    await ref.current?.addSource({
+      file: new Blob(["video"]),
+      name: "Take 1",
+      durationMs: 2000,
+      width: 640,
+      height: 360,
+    });
+
+    let first: Promise<unknown> | undefined;
+    let second: Promise<unknown> | undefined;
+    act(() => {
+      first = ref.current?.exportVideo();
+      second = ref.current?.exportVideo();
+    });
+    await expect(second).resolves.toBeNull();
+    finish(exported);
+    await expect(first).resolves.toBe(exported);
+    expect(exportTimeline).toHaveBeenCalledTimes(1);
   });
 });

@@ -90,6 +90,8 @@ export function useAudioEdits({
   onExport,
 }: AudioEdits) {
   const trimBeforeRef = useRef<EditorSnapshot | null>(null);
+  // Guards the imperative export too, which the disabled button does not cover.
+  const exportingRef = useRef(false);
   const moveBeforeRef = useRef<EditorSnapshot | null>(null);
 
   const appendClip = useCallback(
@@ -306,7 +308,8 @@ export function useAudioEdits({
   }, [clipsRef, playheadRef, recordHistory, seek, selectedIdRef, setClips, setSelectedId]);
 
   const exportAudio = useCallback(async () => {
-    if (!clips.length) return null;
+    if (!clips.length || exportingRef.current) return null;
+    exportingRef.current = true;
     setBusy(true);
     setProgress(0);
     setError(null);
@@ -325,6 +328,7 @@ export function useAudioEdits({
       report(err);
       return null;
     } finally {
+      exportingRef.current = false;
       setBusy(false);
       setProgress(null);
     }
