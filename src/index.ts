@@ -1,4 +1,5 @@
 export type {
+  AddSourceOptions,
   AudioRecordingResult,
   BrowserCapabilities,
   CameraOverlay,

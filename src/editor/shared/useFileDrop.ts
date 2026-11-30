@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState, type DragEvent } from "react";
 import { isFileDrag } from "./editorDom";
 
-export function useFileDrop(onFiles: (files: FileList) => void) {
+export function useFileDrop(onFiles: (files: FileList, event: DragEvent) => void) {
   const [fileHover, setFileHover] = useState(false);
   const dragDepth = useRef(0);
   const onFilesRef = useRef(onFiles);
@@ -30,7 +30,7 @@ export function useFileDrop(onFiles: (files: FileList) => void) {
     event.preventDefault();
     dragDepth.current = 0;
     setFileHover(false);
-    onFilesRef.current(event.dataTransfer.files);
+    onFilesRef.current(event.dataTransfer.files, event);
   }, []);
 
   return { fileHover, onDragEnter, onDragOver, onDragLeave, onDrop };

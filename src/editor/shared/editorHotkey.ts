@@ -25,6 +25,8 @@ export type EditorHotkeys = {
   toggleMute: () => void;
   deleteSelected: () => void;
   unlinkSelected?: () => void;
+  /** Move the selected clip between the main track and the layer track. */
+  toggleLayerSelected?: () => void;
 };
 
 export type EditorHotkeyCommand =
@@ -39,6 +41,7 @@ export type EditorHotkeyCommand =
   | { action: "split"; allTracks: boolean }
   | { action: "mute" }
   | { action: "unlink" }
+  | { action: "layer" }
   | { action: "delete" }
   | { action: "zoomBy"; factor: number }
   | { action: "zoomFit" };
@@ -60,6 +63,7 @@ export function matchEditorHotkey(
     hasClips: boolean;
     hasSelection: boolean;
     canUnlink: boolean;
+    canLayer?: boolean;
   },
 ): EditorHotkeyCommand | null {
   if (!hotkeyTargetOk(event.target, ctx.host, ctx.editorActive)) return null;
@@ -106,12 +110,13 @@ function matchTransportHotkey(event: HotkeyEvent, hasClips: boolean): EditorHotk
 
 function matchEditHotkey(
   event: HotkeyEvent,
-  ctx: { hasSelection: boolean; canUnlink: boolean },
+  ctx: { hasSelection: boolean; canUnlink: boolean; canLayer?: boolean },
 ): EditorHotkeyCommand | null {
   const key = event.key;
   if (key === "s" || key === "S") return { action: "split", allTracks: event.shiftKey };
   if (key === "m" || key === "M") return { action: "mute" };
   if ((key === "u" || key === "U") && ctx.canUnlink) return { action: "unlink" };
+  if ((key === "l" || key === "L") && ctx.canLayer && ctx.hasSelection) return { action: "layer" };
   if (key === "Backspace" || key === "Delete") {
     if (!ctx.hasSelection) return null;
     return { action: "delete" };
@@ -168,6 +173,9 @@ export function runEditorHotkey(command: EditorHotkeyCommand, actions: EditorHot
       return;
     case "unlink":
       actions.unlinkSelected?.();
+      return;
+    case "layer":
+      actions.toggleLayerSelected?.();
       return;
     case "delete":
       actions.deleteSelected();

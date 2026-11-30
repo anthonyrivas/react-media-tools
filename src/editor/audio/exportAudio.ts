@@ -14,6 +14,7 @@ import {
 import { filenameFor } from "../../browser";
 import type { EditorClip, ExportResult } from "../../types";
 import { applyEnvelopeToBuffer, clipGain, clipLengthMs } from "../shared/audioGain";
+import { mixTimelineLengthMs, splitMixClips, writeMixedAudio } from "../shared/audioMix";
 
 /** Encoder layout. Mic recordings are often mono; pads and mixed clips must match this. */
 export const EXPORT_SAMPLE_RATE = 48000;
@@ -69,7 +70,7 @@ export async function exportAudioTimeline(options: {
   const audioSource = new AudioBufferSource({ codec: audioCodec, quality });
   output.addAudioTrack(audioSource);
 
-  const totalMs = clips.reduce((sum, clip) => sum + clipLengthMs(clip), 0);
+  const { main, layers } = splitMixClips(clips);
   let outputTime = 0;
   const inputs: Input[] = [];
 
@@ -80,37 +81,13 @@ export async function exportAudioTimeline(options: {
   try {
     await output.start();
 
-    for (const clip of clips) {
-      throwIfAborted();
-      const start = clip.inMs / 1000;
-      const end = Math.max(start + 0.05, clip.outMs / 1000);
-      const clipDuration = end - start;
-      let audioWritten = 0;
-
-      if (clipGain(clip) > 0) {
-        const decoded = await decodeAudio(clip.file);
-        if (decoded) {
-          inputs.push(decoded.input);
-          if (decoded.audioTrack && (await decoded.audioTrack.canDecode())) {
-            const sink = new AudioBufferSink(decoded.audioTrack);
-            for await (const chunk of sink.buffers(start, end)) {
-              throwIfAborted();
-              const localMs = chunk.timestamp * 1000 - clip.inMs;
-              const processed = applyEnvelopeToBuffer(chunk.buffer, clip, localMs);
-              await audioSource.add(conformAudioBuffer(processed));
-              audioWritten += chunk.duration;
-            }
-          }
-        }
-      }
-
-      if (audioWritten < clipDuration - 0.02) {
-        await audioSource.add(silentBuffer(clipDuration - audioWritten));
-        audioWritten = clipDuration;
-      }
-
-      outputTime += Math.max(audioWritten, clipDuration);
-      onProgress?.(Math.min(1, outputTime / Math.max(totalMs / 1000, 0.001)));
+    if (layers.length) {
+      // Layered timeline: decode every clip into a stem and sum them in time.
+      const durationSec = mixTimelineLengthMs(main, layers) / 1000;
+      await writeMixedAudio({ audioSource, main, layers, durationSec, inputs, throwIfAborted, onProgress });
+      outputTime = durationSec;
+    } else {
+      outputTime = await writeSequentialAudio({ audioSource, clips: main, inputs, throwIfAborted, onProgress });
     }
 
     audioSource.close();
@@ -137,6 +114,52 @@ export async function exportAudioTimeline(options: {
   } finally {
     inputs.forEach((input) => input.dispose());
   }
+}
+
+/** Single magnetic track: stream each clip in order, padding gaps with silence. */
+async function writeSequentialAudio(options: {
+  audioSource: AudioBufferSource;
+  clips: AudioExportClip[];
+  inputs: Input[];
+  throwIfAborted: () => void;
+  onProgress?: (value: number) => void;
+}): Promise<number> {
+  const { audioSource, clips, inputs, throwIfAborted, onProgress } = options;
+  const totalMs = clips.reduce((sum, clip) => sum + clipLengthMs(clip), 0);
+  let outputTime = 0;
+  for (const clip of clips) {
+    throwIfAborted();
+    const start = clip.inMs / 1000;
+    const end = Math.max(start + 0.05, clip.outMs / 1000);
+    const clipDuration = end - start;
+    let audioWritten = 0;
+
+    if (clipGain(clip) > 0) {
+      const decoded = await decodeAudio(clip.file);
+      if (decoded) {
+        inputs.push(decoded.input);
+        if (decoded.audioTrack && (await decoded.audioTrack.canDecode())) {
+          const sink = new AudioBufferSink(decoded.audioTrack);
+          for await (const chunk of sink.buffers(start, end)) {
+            throwIfAborted();
+            const localMs = chunk.timestamp * 1000 - clip.inMs;
+            const processed = applyEnvelopeToBuffer(chunk.buffer, clip, localMs);
+            await audioSource.add(conformAudioBuffer(processed));
+            audioWritten += chunk.duration;
+          }
+        }
+      }
+    }
+
+    if (audioWritten < clipDuration - 0.02) {
+      await audioSource.add(silentBuffer(clipDuration - audioWritten));
+      audioWritten = clipDuration;
+    }
+
+    outputTime += Math.max(audioWritten, clipDuration);
+    onProgress?.(Math.min(1, outputTime / Math.max(totalMs / 1000, 0.001)));
+  }
+  return outputTime;
 }
 
 function peakOf(buffer: AudioBuffer): number {

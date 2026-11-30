@@ -1,18 +1,28 @@
 import { useCallback, useRef, type MutableRefObject } from "react";
 import type { EditorClip, ExportResult } from "../../types";
 import { downloadBlob, uid } from "../../utils";
+import { withClampedAudio } from "../shared/audioGain";
 import {
   duplicateAfterSelected,
+  extraAudioClip,
+  moveClipToLayer,
+  moveClipToMainTrack,
   pictureClip,
   playheadForTrim,
   removeSelectedClip,
-  reorderMagneticClips,
+  reorderVideoTrack,
   seekAfterRemove,
-  splitMagneticAtPlayhead,
+  splitClipsAtPlayhead,
 } from "../shared/editorOps";
 import { exportAudioTimeline } from "./exportAudio";
 import type { EditorSnapshot } from "../shared/history";
-import { clipStartMs, locateClip, totalDuration } from "../timeline/timelineMath";
+import {
+  clipStartMs,
+  isAudioClip,
+  isPastPicture,
+  locateClip,
+  totalDuration,
+} from "../timeline/timelineMath";
 
 type AudioSource = { file: Blob };
 
@@ -34,6 +44,7 @@ type AudioEdits = {
   commitCoalesced: (before: MutableRefObject<EditorSnapshot | null>) => void;
   recordHistory: () => void;
   applyLiveGain: (clip: EditorClip | null, localMs: number) => void;
+  syncExtraAudio: (ms: number, autoplay: boolean) => void;
   showClip: (index: number, offsetMs: number, autoplay: boolean) => Promise<void>;
   syncToPlayhead: (ms: number, autoplay: boolean) => Promise<void>;
   seek: (ms: number) => number;
@@ -65,6 +76,7 @@ export function useAudioEdits({
   commitCoalesced,
   recordHistory,
   applyLiveGain,
+  syncExtraAudio,
   showClip,
   syncToPlayhead,
   seek,
@@ -78,46 +90,80 @@ export function useAudioEdits({
   onExport,
 }: AudioEdits) {
   const trimBeforeRef = useRef<EditorSnapshot | null>(null);
+  const moveBeforeRef = useRef<EditorSnapshot | null>(null);
 
   const appendClip = useCallback(
     (sourceId: string, durationMs: number) => {
       recordHistory();
       const clip = pictureClip(sourceId, durationMs, uid("clip"));
       const start = totalDuration(clipsRef.current);
-      const index = clipsRef.current.length;
-      setClips((current) => [...current, clip]);
+      const main = clipsRef.current.filter((item) => !isAudioClip(item));
+      const layers = clipsRef.current.filter(isAudioClip);
+      // Keep main-track clips ahead of layers so the list reads in track order.
+      setClips([...main, clip, ...layers]);
       setSelectedId(clip.id);
       setPlayhead(start);
-      clipIndexRef.current = index;
+      clipIndexRef.current = main.length;
     },
     [clipIndexRef, clipsRef, recordHistory, setClips, setPlayhead, setSelectedId],
+  );
+
+  /** Put a source on the layer track at `startMs` (default: the playhead). */
+  const appendLayerClip = useCallback(
+    (sourceId: string, durationMs: number, startMs?: number) => {
+      recordHistory();
+      const start = Math.max(0, startMs ?? playheadRef.current);
+      const clip = extraAudioClip(sourceId, durationMs, start, uid("clip"));
+      setClips((current) => [...current, clip]);
+      setSelectedId(clip.id);
+    },
+    [playheadRef, recordHistory, setClips, setSelectedId],
   );
 
   const patchClip = useCallback(
     (id: string, patch: Partial<EditorClip>) => {
       const next = patchClipList(id, patch);
-      const hit = locateClip(next, playheadRef.current);
+      const ms = playheadRef.current;
+      const hit = isPastPicture(next, ms) ? null : locateClip(next, ms);
       if (hit) applyLiveGain(hit.clip, hit.offsetMs);
+      syncExtraAudio(ms, playingRef.current);
     },
-    [applyLiveGain, patchClipList, playheadRef],
+    [applyLiveGain, patchClipList, playheadRef, playingRef, syncExtraAudio],
   );
 
   const handleTrim = useCallback(
     (id: string, inMs: number, outMs: number, edge: "in" | "out") => {
       if (!trimBeforeRef.current) trimBeforeRef.current = captureState();
       skipClipSyncRef.current = true;
-      patchClip(id, { inMs, outMs });
-      const next = clipsRef.current;
+      const next = setClips(
+        clipsRef.current.map((clip) => (clip.id === id ? withClampedAudio({ ...clip, inMs, outMs }) : clip)),
+      );
       const index = next.findIndex((clip) => clip.id === id);
-      if (index < 0) return;
+      const clip = next[index];
+      if (!clip) return;
       const start = clipStartMs(next, index);
       const duration = Math.max(0, outMs - inMs);
       const { playhead, local } = playheadForTrim(start, duration, edge);
       setPlayhead(playhead);
+      if (isAudioClip(clip)) {
+        syncExtraAudio(playhead, false);
+        return;
+      }
+      applyLiveGain(clip, local);
       clipIndexRef.current = index;
       void showClip(index, local, false);
     },
-    [captureState, clipIndexRef, clipsRef, patchClip, setPlayhead, showClip, skipClipSyncRef],
+    [
+      applyLiveGain,
+      captureState,
+      clipIndexRef,
+      clipsRef,
+      setClips,
+      setPlayhead,
+      showClip,
+      skipClipSyncRef,
+      syncExtraAudio,
+    ],
   );
 
   const handleTrimEnd = useCallback(() => {
@@ -126,25 +172,52 @@ export function useAudioEdits({
     if (!playingRef.current) void syncToPlayhead(playheadRef.current, false);
   }, [commitCoalesced, playheadRef, playingRef, skipClipSyncRef, syncToPlayhead]);
 
+  const handleMoveAudio = useCallback(
+    (id: string, startMs: number) => {
+      if (!moveBeforeRef.current) moveBeforeRef.current = captureState();
+      patchClip(id, { startMs: Math.max(0, startMs) });
+    },
+    [captureState, patchClip],
+  );
+
+  const handleMoveAudioEnd = useCallback(() => {
+    commitCoalesced(moveBeforeRef);
+  }, [commitCoalesced]);
+
   const handleScrub = useCallback(
     (ms: number) => {
       playingRef.current = false;
       setPlaying(false);
       const next = setPlayhead(ms);
-      const hit = locateClip(clipsRef.current, next);
+      const pastMain = isPastPicture(clipsRef.current, next);
+      const hit = pastMain ? null : locateClip(clipsRef.current, next);
       if (hit) {
         clipIndexRef.current = hit.index;
-        setSelectedId(hit.clip.id);
+        const selected = clipsRef.current.find((clip) => clip.id === selectedIdRef.current);
+        // Scrubbing keeps a selected layer clip selected so its controls stay put.
+        if (!selected || !isAudioClip(selected)) setSelectedId(hit.clip.id);
         applyLiveGain(hit.clip, hit.offsetMs);
+      } else {
+        applyLiveGain(null, 0);
       }
       queueScrub(next);
     },
-    [applyLiveGain, clipIndexRef, clipsRef, playingRef, queueScrub, setPlayhead, setPlaying, setSelectedId],
+    [
+      applyLiveGain,
+      clipIndexRef,
+      clipsRef,
+      playingRef,
+      queueScrub,
+      selectedIdRef,
+      setPlayhead,
+      setPlaying,
+      setSelectedId,
+    ],
   );
 
   const handleReorder = useCallback(
     (from: number, to: number) => {
-      const next = reorderMagneticClips(clipsRef.current, from, to);
+      const next = reorderVideoTrack(clipsRef.current, from, to);
       if (!next) return;
       recordHistory();
       setClips(next);
@@ -157,20 +230,59 @@ export function useAudioEdits({
       playingRef.current = false;
       setPlaying(false);
       const next = seek(ms);
+      const selected = clipsRef.current.find((clip) => clip.id === selectedIdRef.current);
+      if (selected && isAudioClip(selected)) return;
+      if (isPastPicture(clipsRef.current, next)) return;
       const hit = locateClip(clipsRef.current, next);
       if (hit) setSelectedId(hit.clip.id);
     },
-    [clipsRef, seek, setPlaying, setSelectedId],
+    [clipsRef, playingRef, seek, selectedIdRef, setPlaying, setSelectedId],
   );
 
-  const split = useCallback(() => {
-    const result = splitMagneticAtPlayhead(clipsRef.current, playheadRef.current, () => uid("clip"));
+  /** Cut the selected layer clip, or the main track, at the playhead. `allTracks` cuts everything there. */
+  const split = useCallback(
+    (allTracks = false) => {
+      const result = splitClipsAtPlayhead(
+        clipsRef.current,
+        playheadRef.current,
+        selectedIdRef.current,
+        allTracks,
+        () => uid("clip"),
+        { clearInnerFades: true },
+      );
+      if (!result) return;
+      recordHistory();
+      setClips(result.clips);
+      if (result.nextSelectedId) setSelectedId(result.nextSelectedId);
+      if (result.videoRight) {
+        clipIndexRef.current = result.clips.findIndex((clip) => clip.id === result.videoRight?.id);
+      }
+    },
+    [clipIndexRef, clipsRef, playheadRef, recordHistory, selectedIdRef, setClips, setSelectedId],
+  );
+
+  /** Move the selected clip between the main track and the layer track. */
+  const toggleLayerSelected = useCallback(() => {
+    const id = selectedIdRef.current;
+    const selected = clipsRef.current.find((clip) => clip.id === id);
+    if (!id || !selected) return;
+    if (isAudioClip(selected)) {
+      const result = moveClipToMainTrack(clipsRef.current, id);
+      if (!result) return;
+      recordHistory();
+      setClips(result.clips);
+      setSelectedId(result.clip.id);
+      clipIndexRef.current = result.clips.findIndex((clip) => clip.id === result.clip.id);
+      seek(result.startMs);
+      return;
+    }
+    const result = moveClipToLayer(clipsRef.current, id);
     if (!result) return;
     recordHistory();
     setClips(result.clips);
-    setSelectedId(result.right.id);
-    clipIndexRef.current = result.index + 1;
-  }, [clipIndexRef, clipsRef, playheadRef, recordHistory, setClips, setSelectedId]);
+    setSelectedId(result.clip.id);
+    seek(playheadRef.current);
+  }, [clipIndexRef, clipsRef, playheadRef, recordHistory, seek, selectedIdRef, setClips, setSelectedId]);
 
   const duplicateSelected = useCallback(() => {
     const result = duplicateAfterSelected(clipsRef.current, selectedIdRef.current, uid("clip"));
@@ -178,7 +290,9 @@ export function useAudioEdits({
     recordHistory();
     setClips(result.clips);
     setSelectedId(result.copy.id);
-    clipIndexRef.current = result.index + 1;
+    if (!isAudioClip(result.copy)) {
+      clipIndexRef.current = result.clips.findIndex((item) => item.id === result.copy.id);
+    }
   }, [clipIndexRef, clipsRef, recordHistory, selectedIdRef, setClips, setSelectedId]);
 
   const deleteSelected = useCallback(() => {
@@ -226,13 +340,17 @@ export function useAudioEdits({
 
   return {
     appendClip,
+    appendLayerClip,
     patchClip,
     handleTrim,
     handleTrimEnd,
+    handleMoveAudio,
+    handleMoveAudioEnd,
     handleScrub,
     handleReorder,
     handleSeek,
     split,
+    toggleLayerSelected,
     duplicateSelected,
     deleteSelected,
     exportAudio,

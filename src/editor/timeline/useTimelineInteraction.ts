@@ -426,7 +426,12 @@ export function useTimelineInteraction({
     if (ms != null) onScrub(ms);
   };
 
+  /** Timeline time under a viewport x, e.g. where a file was dropped. */
+  const msAtClientX = (clientX: number) =>
+    timelineMsAtX(clientX, innerOriginLeft(scrollerRef.current), TRACK_PAD_PX, pps);
+
   return {
+    msAtClientX,
     scrollerRef: scrollerRef as RefObject<HTMLDivElement>,
     trackRef: trackRef as RefObject<HTMLDivElement>,
     drag,

@@ -98,6 +98,20 @@ describe("exportAudioTimeline", () => {
     expect(result.durationMs).toBeGreaterThan(0);
   });
 
+  it("mixes layer clips and runs to the end of the last layer", async () => {
+    const progress = vi.fn();
+    const result = await exportAudioTimeline({
+      clips: [
+        { id: "a", sourceId: "src", inMs: 0, outMs: 500, file: new Blob(["not audio"]) },
+        { id: "l", sourceId: "src", inMs: 0, outMs: 600, kind: "audio", startMs: 400, file: new Blob(["layer"]) },
+      ],
+      onProgress: progress,
+    });
+    expect(result.durationMs).toBe(1000);
+    expect(result.blob.size).toBeGreaterThan(0);
+    expect(progress).toHaveBeenCalledWith(1);
+  });
+
   it("aborts before mixing clips", async () => {
     await expect(
       exportAudioTimeline({

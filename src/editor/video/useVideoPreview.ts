@@ -2,11 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import type { EditorClip } from "../../types";
 import { envelopeAt } from "../shared/audioGain";
 import {
-  applyExtraAudioElement,
   attachElementGraph,
   clearMediaElement,
   cueMediaClip,
-  extraAudioAtPlayhead,
   playheadFromClipTime,
   sameSourceCutContinues,
 } from "../shared/editorPlayback";
@@ -24,6 +22,7 @@ import {
   totalDuration,
   videoTrackClips,
 } from "../timeline/timelineMath";
+import { useExtraAudio } from "../shared/useExtraAudio";
 import { useLiveGraph } from "../shared/useLiveGraph";
 import { usePlaybackClock } from "../shared/usePlaybackClock";
 import { usePlayheadScrub } from "../shared/usePlayheadScrub";
@@ -65,9 +64,6 @@ export function useVideoPreview({
   const { audioCtxRef, gainNodeRef, mediaSourceRef } = useLiveGraph();
   const [blankPicture, setBlankPicture] = useState(false);
   const blankPictureRef = useRef(false);
-  const extraAudioEls = useRef(new Map<string, HTMLAudioElement>());
-  const extraGainNodes = useRef(new Map<string, GainNode>());
-  const extraConnected = useRef(new Set<string>());
   const extraAudio = useMemo(() => audioTrackClips(clips), [clips]);
 
   useEffect(() => {
@@ -76,12 +72,6 @@ export function useVideoPreview({
     };
   }, [audioCtxRef]);
 
-  useEffect(() => {
-    if (playing) return;
-    videoRef.current?.pause();
-    extraAudioEls.current.forEach((el) => el.pause());
-  }, [playing]);
-
   const connectGraph = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -89,8 +79,7 @@ export function useVideoPreview({
       audioCtxRef.current = null;
       mediaSourceRef.current = null;
       gainNodeRef.current = null;
-      extraConnected.current.clear();
-      extraGainNodes.current.clear();
+      resetExtraGraphRef.current();
     }
     attachElementGraph(
       video,
@@ -98,6 +87,21 @@ export function useVideoPreview({
       { initialGain: 0, resume: true },
     );
   }, [audioCtxRef, gainNodeRef, mediaSourceRef]);
+
+  const { extraAudioEls, resetExtraGraph, syncExtraAudio, pauseExtraAudio } = useExtraAudio({
+    clipsRef,
+    sourcesRef,
+    audioCtxRef,
+    connectGraph,
+  });
+  const resetExtraGraphRef = useRef(resetExtraGraph);
+  resetExtraGraphRef.current = resetExtraGraph;
+
+  useEffect(() => {
+    if (playing) return;
+    videoRef.current?.pause();
+    pauseExtraAudio();
+  }, [pauseExtraAudio, playing]);
 
   const applyLiveGain = useCallback(
     (clip: EditorClip | null, localMs: number) => {
@@ -111,53 +115,6 @@ export function useVideoPreview({
       if (gainNodeRef.current) gainNodeRef.current.gain.value = value;
     },
     [clipsRef, gainNodeRef],
-  );
-
-  const connectExtra = useCallback(
-    (id: string, el: HTMLAudioElement) => {
-      connectGraph();
-      const ctx = audioCtxRef.current;
-      if (!ctx || ctx.state === "closed" || extraConnected.current.has(id)) return;
-      try {
-        const gain = ctx.createGain();
-        const source = ctx.createMediaElementSource(el);
-        source.connect(gain);
-        gain.connect(ctx.destination);
-        extraGainNodes.current.set(id, gain);
-        extraConnected.current.add(id);
-        void ctx.resume();
-      } catch {
-        extraGainNodes.current.delete(id);
-      }
-    },
-    [audioCtxRef, connectGraph],
-  );
-
-  const syncExtraAudio = useCallback(
-    (ms: number, autoplay: boolean) => {
-      const clipsNow = clipsRef.current;
-      extraAudioEls.current.forEach((el, id) => {
-        const clip = clipsNow.find((item) => item.id === id);
-        if (!clip || !isAudioClip(clip)) {
-          el.pause();
-          return;
-        }
-        const source = sourcesRef.current[clip.sourceId];
-        if (!source) {
-          el.pause();
-          return;
-        }
-        connectExtra(id, el);
-        applyExtraAudioElement(
-          el,
-          extraAudioAtPlayhead(clip, ms),
-          source,
-          extraGainNodes.current.get(id),
-          autoplay,
-        );
-      });
-    },
-    [clipsRef, connectExtra, sourcesRef],
   );
 
   const showClip = useCallback(
@@ -289,7 +246,7 @@ export function useVideoPreview({
         playingRef.current = false;
         setPlaying(false);
         setPlayhead(timeline);
-        extraAudioEls.current.forEach((el) => el.pause());
+        pauseExtraAudio();
         return;
       }
 
@@ -313,6 +270,7 @@ export function useVideoPreview({
       clipIndexRef,
       clipsRef,
       loadedSourceIdRef,
+      pauseExtraAudio,
       playheadRef,
       playingRef,
       setPlayhead,
@@ -367,7 +325,7 @@ export function useVideoPreview({
         if (next >= timeline - 10) {
           playingRef.current = false;
           setPlaying(false);
-          extraAudioEls.current.forEach((el) => el.pause());
+          pauseExtraAudio();
           return false;
         }
       }

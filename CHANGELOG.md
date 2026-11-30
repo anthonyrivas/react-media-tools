@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Adds audio layering to `AudioEditor`, the way `VideoEditor` already layers extra audio.
+
+### Added
+
+- Layer track on `AudioEditor`. Layer clips keep their own start time, mix over the magnetic main track in preview and export, can be dragged in time, and stack onto extra rows when they overlap.
+- Drop an audio file on the layer lane to put it there at the drop point. `AudioEditorHandle.addSource(input, name, { layer: true, startMs })` does the same from code (`AddSourceOptions` is exported).
+- **Move to layer** (L) and `AudioEditorHandle.toggleLayerSelected()` move the selected clip between the main and layer tracks.
+- **Split all tracks** (Shift+S) and `split(true)` on `AudioEditor`. Plain split cuts the selected layer clip, or the main track.
+
+### Changed
+
+- `AudioEditor` timeline length, playhead, and export now run to the end of the last layer when it outlasts the main track. With no layers, export is unchanged.
+- Video and audio editors share the extra-audio preview hook, the stem mixer used for export, and the hidden `<audio>` elements for extra clips.
+
 ## [0.5.0] - 2026-09-22
 
 Internal cleanup so the editors and timeline are easier to change and test. Behavior is meant to stay the same.

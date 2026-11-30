@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef } from "react";
-import type { EditorClip, EditorInput, ExportResult } from "../types";
+import type { AddSourceOptions, EditorClip, EditorInput, ExportResult } from "../types";
 import { droppedMediaFiles } from "./shared/editorDom";
 import { useAudioEdits } from "./audio/useAudioEdits";
 import { useAudioPreview } from "./audio/useAudioPreview";
@@ -12,15 +12,25 @@ import { useEditorStatus } from "./shared/useEditorStatus";
 import { useFileDrop } from "./shared/useFileDrop";
 import { type TimelineHandle } from "./timeline/Timeline";
 import { AudioEditorLayout } from "./audio/AudioEditorChrome";
-import { audioEditorEmptyBody, audioEditorEmptyHint, audioMixerText } from "./audio/audioEditorView";
+import {
+  LAYER_TRACK_HINT,
+  audioEditorEmptyBody,
+  audioEditorEmptyHint,
+  audioMixerText,
+  stageClipAt,
+} from "./audio/audioEditorView";
 import { clipGain } from "./shared/audioGain";
-import { locateClip, totalDuration } from "./timeline/timelineMath";
+import { isAudioClip, timelineDuration } from "./timeline/timelineMath";
 
 export type AudioEditorHandle = {
-  addSource: (input: EditorInput | Blob, name?: string) => Promise<void>;
-  split: () => void;
+  /** Append to the main track, or pass `{ layer: true }` to play it over the main track. */
+  addSource: (input: EditorInput | Blob, name?: string, options?: AddSourceOptions) => Promise<void>;
+  /** Cut the selected layer clip (or the main track) at the playhead. `true` cuts every track there. */
+  split: (allTracks?: boolean) => void;
   duplicateSelected: () => void;
   deleteSelected: () => void;
+  /** Move the selected clip between the main track and the layer track. */
+  toggleLayerSelected: () => void;
   undo: () => void;
   redo: () => void;
   normalizeSelected: () => Promise<void>;
@@ -89,19 +99,22 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     redo,
   } = useEditorSession({
     onChange,
-    timelineEndMs: totalDuration,
+    timelineEndMs: timelineDuration,
   });
   const { busy, setBusy, progress, setProgress, error, setError, lastExport, setLastExport, report } =
     useEditorStatus(onError);
   const fileRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<TimelineHandle>(null);
-  const totalMs = useMemo(() => totalDuration(clips), [clips]);
+  const totalMs = useMemo(() => timelineDuration(clips), [clips]);
   const selected = clips.find((clip) => clip.id === selectedId) ?? null;
-  const playheadClip = locateClip(clips, playheadMs)?.clip ?? selected;
+  const stage = stageClipAt(clips, selectedId, playheadMs);
   const {
     audioRef,
+    layerClips,
+    extraAudioEls,
     applyLiveGain,
+    syncExtraAudio,
     showClip,
     syncToPlayhead,
     seek,
@@ -140,6 +153,7 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     commitCoalesced,
     recordHistory,
     applyLiveGain,
+    syncExtraAudio,
     showClip,
     syncToPlayhead,
     seek,
@@ -161,7 +175,10 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     setError,
     report,
     createSource: createAudioSource,
-    onSource: (source) => edits.appendClip(source.id, source.durationMs),
+    onSource: (source, options) => {
+      if (options?.layer) edits.appendLayerClip(source.id, source.durationMs, options.startMs);
+      else edits.appendClip(source.id, source.durationMs);
+    },
   });
   const { handleFade, handleFadeEnd, handleGainInput, handleGainCommit, toggleMute, normalizeSelected } =
     useEditorMixer({
@@ -176,8 +193,15 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
       setBusy,
       setError,
     });
-  const drop = useFileDrop((fileList) => {
-    droppedMediaFiles(fileList, "audio").forEach((file) => void addSource(file, file.name).catch(() => undefined));
+  const drop = useFileDrop((fileList, event) => {
+    // Files dropped on the layer lane go there, starting where they were dropped.
+    const target = event.target instanceof Element ? event.target : null;
+    const onLayerLane = Boolean(target?.closest(".rmt-timeline__lane--audio"));
+    const startMs = onLayerLane ? timelineRef.current?.msAtClientX?.(event.clientX) : undefined;
+    const options: AddSourceOptions | undefined = onLayerLane ? { layer: true, startMs } : undefined;
+    droppedMediaFiles(fileList, "audio").forEach(
+      (file) => void addSource(file, file.name, options).catch(() => undefined),
+    );
   });
 
   useImperativeHandle(
@@ -187,6 +211,7 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
       split: edits.split,
       duplicateSelected: edits.duplicateSelected,
       deleteSelected: edits.deleteSelected,
+      toggleLayerSelected: edits.toggleLayerSelected,
       undo,
       redo,
       normalizeSelected,
@@ -202,7 +227,7 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     selectedIdRef,
     playheadRef,
     timelineRef,
-    timelineEndMs: () => totalDuration(clipsRef.current),
+    timelineEndMs: () => timelineDuration(clipsRef.current),
     undo,
     redo,
     duplicateSelected: edits.duplicateSelected,
@@ -212,10 +237,10 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
     split: edits.split,
     toggleMute,
     deleteSelected: edits.deleteSelected,
+    toggleLayerSelected: edits.toggleLayerSelected,
   });
 
   const gainPercent = Math.round((selected?.volume ?? 1) * 100);
-  const hit = locateClip(clips, playheadMs);
 
   return (
     <AudioEditorLayout
@@ -243,15 +268,21 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
       playheadMs={playheadMs}
       totalMs={totalMs}
       audioRef={audioRef}
-      playheadClip={playheadClip}
-      playheadPeaks={playheadClip ? sourceMap[playheadClip.sourceId]?.peaks : undefined}
-      waveformLocalMs={hit && playheadClip && hit.clip.id === playheadClip.id ? hit.offsetMs : 0}
-      playheadGain={playheadClip ? clipGain(playheadClip) : 0}
+      layerClips={layerClips}
+      extraAudioEls={extraAudioEls}
+      layerTrackHint={LAYER_TRACK_HINT}
+      playheadClip={stage?.clip ?? null}
+      playheadPeaks={stage ? sourceMap[stage.clip.sourceId]?.peaks : undefined}
+      waveformLocalMs={stage?.localMs ?? 0}
+      playheadGain={stage ? clipGain(stage.clip) : 0}
       sourceMap={sourceMap}
       selectedId={selectedId}
       timelineRef={timelineRef}
       error={error}
-      onSplit={edits.split}
+      onSplit={() => edits.split()}
+      onSplitAll={() => edits.split(true)}
+      selectedOnLayer={Boolean(selected && isAudioClip(selected))}
+      onToggleLayer={edits.toggleLayerSelected}
       onDuplicate={edits.duplicateSelected}
       onDelete={edits.deleteSelected}
       onUndo={undo}
@@ -273,6 +304,8 @@ export const AudioEditor = forwardRef<AudioEditorHandle, AudioEditorProps>(funct
       onFade={handleFade}
       onFadeEnd={handleFadeEnd}
       onReorder={edits.handleReorder}
+      onMoveAudio={edits.handleMoveAudio}
+      onMoveAudioEnd={edits.handleMoveAudioEnd}
     />
   );
 });

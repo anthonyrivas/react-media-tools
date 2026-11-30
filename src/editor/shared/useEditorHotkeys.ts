@@ -22,6 +22,7 @@ export function useEditorHotkeys(actions: EditorHotkeys) {
         hasClips: current.clipsRef.current.length > 0,
         hasSelection: Boolean(current.selectedIdRef.current),
         canUnlink: Boolean(current.unlinkSelected),
+        canLayer: Boolean(current.toggleLayerSelected),
       });
       if (!command) return;
       event.preventDefault();
