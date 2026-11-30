@@ -175,21 +175,25 @@ export class AudioCapture {
     });
   }
 
-  pauseRecording(): void {
+  /** Returns whether a running take was paused. */
+  pauseRecording(): boolean {
     const pausedAt = pauseMediaRecorder(this.recorder, this.status);
-    if (pausedAt == null) return;
+    if (pausedAt == null) return false;
     this.pausedAt = pausedAt;
     this.status = "paused";
     this.emit();
+    return true;
   }
 
-  resumeRecording(): void {
+  /** Returns whether a paused take was resumed. */
+  resumeRecording(): boolean {
     const next = resumeMediaRecorder(this.recorder, this.status, this.pausedAt, this.pausedMs);
-    if (!next) return;
+    if (!next) return false;
     this.pausedMs = next.pausedMs;
     this.pausedAt = 0;
     this.status = "recording";
     this.emit();
+    return true;
   }
 
   async stopRecording(): Promise<AudioRecordingResult | null> {

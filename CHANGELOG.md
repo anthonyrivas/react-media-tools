@@ -24,6 +24,7 @@ Adds audio layering to `AudioEditor`, the way `VideoEditor` already layers extra
 ### Fixed
 
 - Calling `addSource` again with the same file right after the first call finished (for example, one sound effect on two layers) no longer drops the second clip.
+- `onRecordingPause` / `onRecordingResume` on `VideoRecorder` and `AudioRecorder` fire only when the take actually pauses or resumes. Before, calling `pause()` while idle (or `resume()` while recording) still fired them.
 
 ## [0.5.0] - 2026-09-22
 

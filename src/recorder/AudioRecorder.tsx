@@ -123,13 +123,11 @@ export const AudioRecorder = forwardRef<AudioRecorderHandle, AudioRecorderProps>
     }, [onRecordingStop, report]);
 
     const pause = useCallback(() => {
-      captureRef.current?.pauseRecording();
-      onRecordingPause?.();
+      if (captureRef.current?.pauseRecording()) onRecordingPause?.();
     }, [onRecordingPause]);
 
     const resume = useCallback(() => {
-      captureRef.current?.resumeRecording();
-      onRecordingResume?.();
+      if (captureRef.current?.resumeRecording()) onRecordingResume?.();
     }, [onRecordingResume]);
 
     const download = useCallback((filename?: string) => {

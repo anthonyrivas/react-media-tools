@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,8 +49,16 @@ const { capture, resetCapture } = vi.hoisted(() => {
       emit({ status: "idle", hasRecording: true, durationMs: recording.durationMs });
       return recording;
     }),
-    pauseRecording: vi.fn(() => emit({ status: "paused" })),
-    resumeRecording: vi.fn(() => emit({ status: "recording" })),
+    pauseRecording: vi.fn(() => {
+      if (state.status !== "recording") return false;
+      emit({ status: "paused" });
+      return true;
+    }),
+    resumeRecording: vi.fn(() => {
+      if (state.status !== "paused") return false;
+      emit({ status: "recording" });
+      return true;
+    }),
   };
 
   return {
@@ -125,5 +133,36 @@ describe("AudioRecorder", () => {
     render(<AudioRecorder ref={ref} onError={onError} />);
     await ref.current?.start();
     await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "Permission denied" })));
+  });
+
+  it("fires pause and resume callbacks only when the take changes state", async () => {
+    const onPause = vi.fn();
+    const onResume = vi.fn();
+    const ref = createRef<AudioRecorderHandle>();
+    render(<AudioRecorder ref={ref} onRecordingPause={onPause} onRecordingResume={onResume} />);
+
+    act(() => {
+      ref.current?.pause();
+      ref.current?.resume();
+    });
+    expect(onPause).not.toHaveBeenCalled();
+    expect(onResume).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await ref.current?.start();
+    });
+    act(() => {
+      ref.current?.resume();
+      ref.current?.pause();
+      ref.current?.pause();
+    });
+    expect(onResume).not.toHaveBeenCalled();
+    expect(onPause).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      ref.current?.resume();
+      ref.current?.resume();
+    });
+    expect(onResume).toHaveBeenCalledTimes(1);
   });
 });

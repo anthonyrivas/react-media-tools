@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -72,8 +72,16 @@ const { composer, resetComposer } = vi.hoisted(() => {
       emit({ status: "idle", hasRecording: true, sizeLocked: false });
       return recording;
     }),
-    pauseRecording: vi.fn(() => emit({ status: "paused" })),
-    resumeRecording: vi.fn(() => emit({ status: "recording" })),
+    pauseRecording: vi.fn(() => {
+      if (state.status !== "recording") return false;
+      emit({ status: "paused" });
+      return true;
+    }),
+    resumeRecording: vi.fn(() => {
+      if (state.status !== "paused") return false;
+      emit({ status: "recording" });
+      return true;
+    }),
     setOverlay: vi.fn(),
   };
 
@@ -149,5 +157,36 @@ describe("VideoRecorder", () => {
     render(<VideoRecorder onError={onError} />);
     await user.click(screen.getByRole("button", { name: "Camera" }));
     await waitFor(() => expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: "Permission denied" })));
+  });
+
+  it("fires pause and resume callbacks only when the take changes state", async () => {
+    const onPause = vi.fn();
+    const onResume = vi.fn();
+    const ref = createRef<VideoRecorderHandle>();
+    render(<VideoRecorder ref={ref} onRecordingPause={onPause} onRecordingResume={onResume} />);
+
+    act(() => {
+      ref.current?.pause();
+      ref.current?.resume();
+    });
+    expect(onPause).not.toHaveBeenCalled();
+    expect(onResume).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await ref.current?.start();
+    });
+    act(() => {
+      ref.current?.resume();
+      ref.current?.pause();
+      ref.current?.pause();
+    });
+    expect(onResume).not.toHaveBeenCalled();
+    expect(onPause).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      ref.current?.resume();
+      ref.current?.resume();
+    });
+    expect(onResume).toHaveBeenCalledTimes(1);
   });
 });
