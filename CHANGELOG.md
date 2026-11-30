@@ -24,6 +24,7 @@ Adds audio layering to `AudioEditor`, the way `VideoEditor` already layers extra
 ### Fixed
 
 - Calling `addSource` again with the same file right after the first call finished (for example, one sound effect on two layers) no longer drops the second clip.
+- Re-rendering `VideoEditor` or `AudioEditor` with a new `sources` array that holds the same entries (same `id`, or the same `Blob`) no longer appends duplicate clips. Before, every parent render added another copy, and an `onChange` that set parent state could loop forever. `addSource` still adds a clip every time it is called.
 
 ## [0.5.0] - 2026-09-22
 

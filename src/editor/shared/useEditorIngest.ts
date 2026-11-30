@@ -142,11 +142,16 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
     [knownIds, report, setBusy, setError, setSourceMap, sourcesRef],
   );
 
+  // The prop only ingests sources it has not seen. Re-rendering with an equal
+  // array (same `id` or same Blob) must not append another clip; that is what
+  // an explicit `addSource` call is for.
   useEffect(() => {
     options.incoming?.forEach((item) => {
+      const id = item.id ?? sourceIdFor(item.file);
+      if (knownIds.current.has(id)) return;
       void addSource(item).catch(() => undefined);
     });
-  }, [addSource, options.incoming]);
+  }, [addSource, knownIds, options.incoming]);
 
   return addSource;
 }
