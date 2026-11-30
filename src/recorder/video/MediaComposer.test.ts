@@ -243,11 +243,13 @@ describe("MediaComposer recording session", () => {
     const recorder = (composer as unknown as { recorder: FakeMediaRecorder | null }).recorder;
     expect(recorder?.state).toBe("recording");
 
-    composer.pauseRecording();
+    expect(composer.resumeRecording()).toBe(false);
+    expect(composer.pauseRecording()).toBe(true);
     expect(composer.status).toBe("paused");
     expect(recorder?.state).toBe("paused");
+    expect(composer.pauseRecording()).toBe(false);
 
-    composer.resumeRecording();
+    expect(composer.resumeRecording()).toBe(true);
     expect(composer.status).toBe("recording");
     expect(recorder?.state).toBe("recording");
 

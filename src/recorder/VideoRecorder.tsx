@@ -147,13 +147,11 @@ export const VideoRecorder = forwardRef<VideoRecorderHandle, VideoRecorderProps>
     }, [onRecordingStop, report]);
 
     const pause = useCallback(() => {
-      composerRef.current?.pauseRecording();
-      onRecordingPause?.();
+      if (composerRef.current?.pauseRecording()) onRecordingPause?.();
     }, [onRecordingPause]);
 
     const resume = useCallback(() => {
-      composerRef.current?.resumeRecording();
-      onRecordingResume?.();
+      if (composerRef.current?.resumeRecording()) onRecordingResume?.();
     }, [onRecordingResume]);
 
     const setSource = useCallback(
