@@ -188,3 +188,12 @@ export function IconUnlink() {
     </IconSvg>
   );
 }
+
+export function IconLayers() {
+  return (
+    <IconSvg>
+      <path d="m12 4 8 4-8 4-8-4z" />
+      <path d="m4 14 8 4 8-4" />
+    </IconSvg>
+  );
+}

@@ -71,4 +71,11 @@ describe("matchEditorHotkey", () => {
     expect(matchEditorHotkey(key({ key: "Backspace" }), ready)).toEqual({ action: "delete" });
     expect(matchEditorHotkey(key({ key: "Delete" }), { ...ready, hasSelection: false })).toBeNull();
   });
+
+  it("maps L to the layer toggle only when the editor offers it and a clip is selected", () => {
+    expect(matchEditorHotkey(key({ key: "l" }), { ...ready, canLayer: true })).toEqual({ action: "layer" });
+    expect(matchEditorHotkey(key({ key: "L" }), { ...ready, canLayer: true })).toEqual({ action: "layer" });
+    expect(matchEditorHotkey(key({ key: "l" }), ready)).toBeNull();
+    expect(matchEditorHotkey(key({ key: "l" }), { ...ready, canLayer: true, hasSelection: false })).toBeNull();
+  });
 });

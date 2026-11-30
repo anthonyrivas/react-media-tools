@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction, MutableRefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
-import type { EditorInput } from "../../types";
+import type { AddSourceOptions, EditorInput } from "../../types";
 import { positiveMs, sourceIdFor } from "./editorDom";
 import { looksLikeAudioFile, probeMedia } from "./probe";
 import { extractPeaks, type WaveformPeaks } from "./waveform";
@@ -95,7 +95,7 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
   setError: (error: string | null) => void;
   report: (err: unknown) => void;
   createSource: (item: EditorInput, id: string, index: number, name?: string) => Promise<T>;
-  onSource: (source: T) => void;
+  onSource: (source: T, options?: AddSourceOptions) => void;
 }) {
   const { sourcesRef, knownIds, setSourceMap, setBusy, setError, report } = options;
   const createRef = useRef(options.createSource);
@@ -104,12 +104,12 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
   onSourceRef.current = options.onSource;
 
   const addSource = useCallback(
-    async (input: EditorInput | Blob, name?: string) => {
+    async (input: EditorInput | Blob, name?: string, sourceOptions?: AddSourceOptions) => {
       const item = asInput(input, name);
       const id = item.id ?? sourceIdFor(item.file);
       const existing = sourcesRef.current[id];
       if (existing) {
-        onSourceRef.current(existing);
+        onSourceRef.current(existing, sourceOptions);
         return;
       }
       if (knownIds.current.has(id)) return;
@@ -118,8 +118,11 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
       setError(null);
       try {
         const loaded = await createRef.current(item, id, Object.keys(sourcesRef.current).length + 1, name);
+        // Record it now, not on the next render, so an awaited second addSource
+        // of the same file (e.g. one sound effect on two layers) reuses it.
+        sourcesRef.current = { ...sourcesRef.current, [id]: loaded };
         setSourceMap((current) => ({ ...current, [id]: loaded }));
-        onSourceRef.current(loaded);
+        onSourceRef.current(loaded, sourceOptions);
         void extractPeaks(item.file).then((peaks) => {
           if (!peaks) return;
           setSourceMap((current) => {

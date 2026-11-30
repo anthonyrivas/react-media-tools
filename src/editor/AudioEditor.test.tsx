@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -153,5 +153,67 @@ describe("AudioEditor", () => {
       expect(clips[0]?.outMs).toBe(clips[1]?.outMs);
     });
     expect(screen.getAllByText("Take 1")).toHaveLength(2);
+  });
+
+  it("adds a source on the layer track and exports the mix", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const ref = createRef<AudioEditorHandle>();
+    exportAudioTimeline.mockResolvedValue(exported);
+    render(<AudioEditor ref={ref} onChange={onChange} />);
+
+    expect(screen.getByLabelText("Layer track")).toHaveTextContent(/drop audio here/i);
+
+    await ref.current?.addSource({ file: new Blob(["voice"], { type: "audio/webm" }), name: "Voice" });
+    await ref.current?.addSource(
+      { file: new Blob(["music"], { type: "audio/webm" }), name: "Music" },
+      undefined,
+      { layer: true, startMs: 500 },
+    );
+
+    await waitFor(() => expect(within(screen.getByLabelText("Layer track")).getByText("Music")).toBeInTheDocument());
+    const clips = onChange.mock.calls.at(-1)?.[0] as Array<{ kind?: string; startMs?: number }>;
+    expect(clips).toHaveLength(2);
+    expect(clips[0]?.kind).toBeUndefined();
+    expect(clips[1]).toMatchObject({ kind: "audio", startMs: 500 });
+    expect(screen.getByRole("button", { name: "Move to main track" })).toBeEnabled();
+    // Main track is 2s; the layer ends at 2.5s, so the timeline runs that long.
+    expect(screen.getByRole("slider", { name: "Playhead" })).toHaveAttribute("aria-valuemax", "2500");
+
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(exportAudioTimeline).toHaveBeenCalled());
+    const payload = exportAudioTimeline.mock.calls[0]?.[0] as { clips: Array<{ kind?: string; file: Blob }> };
+    expect(payload.clips.map((clip) => clip.kind)).toEqual([undefined, "audio"]);
+    expect(payload.clips.every((clip) => clip.file instanceof Blob)).toBe(true);
+  });
+
+  it("moves the selected clip to the layer track and back", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const ref = createRef<AudioEditorHandle>();
+    render(<AudioEditor ref={ref} onChange={onChange} />);
+
+    expect(screen.getByRole("button", { name: "Move to layer" })).toBeDisabled();
+    await ref.current?.addSource({ file: new Blob(["one"], { type: "audio/webm" }), name: "Take 1" });
+    await ref.current?.addSource({ file: new Blob(["two"], { type: "audio/webm" }), name: "Take 2" });
+    await waitFor(() => expect(screen.getByText("Take 2")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: "Move to layer" }));
+    await waitFor(() => {
+      const clips = onChange.mock.calls.at(-1)?.[0] as Array<{ kind?: string; startMs?: number }>;
+      expect(clips[1]).toMatchObject({ kind: "audio", startMs: 2000 });
+    });
+    expect(within(screen.getByLabelText("Layer track")).getByText("Take 2")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("region", { name: "Audio editor" }));
+    await user.keyboard("l");
+    await waitFor(() => {
+      const clips = onChange.mock.calls.at(-1)?.[0] as Array<{ kind?: string; startMs?: number }>;
+      expect(clips.map((clip) => clip.kind)).toEqual([undefined, undefined]);
+    });
+    expect(screen.getByRole("button", { name: "Move to layer" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Move to main track" })).toBeInTheDocument());
   });
 });

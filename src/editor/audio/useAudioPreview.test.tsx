@@ -83,6 +83,16 @@ function PreviewHarness({ clips }: { clips: EditorClip[] }) {
   return (
     <div>
       <audio data-testid="voice" ref={preview.audioRef} />
+      {preview.layerClips.map((layer) => (
+        <audio
+          key={layer.id}
+          data-testid={`layer-${layer.id}`}
+          ref={(node) => {
+            if (node) preview.extraAudioEls.current.set(layer.id, node);
+            else preview.extraAudioEls.current.delete(layer.id);
+          }}
+        />
+      ))}
       <button type="button" onClick={() => preview.togglePlay()}>
         Play
       </button>
@@ -150,5 +160,34 @@ describe("useAudioPreview", () => {
 
     expect(screen.getByTestId("playing")).toHaveTextContent("false");
     expect(screen.getByTestId("head")).toHaveTextContent("1000");
+  });
+
+  it("keeps playing a layer that runs past the main track, then stops at its end", async () => {
+    const user = userEvent.setup();
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play");
+    const layer: EditorClip = { id: "l", sourceId: "src", inMs: 0, outMs: 1000, kind: "audio", startMs: 800 };
+    render(<PreviewHarness clips={[clip("a", 0, 1000), layer]} />);
+
+    await user.click(screen.getByRole("button", { name: "Play" }));
+    await frames(2);
+    const audio = screen.getByTestId("voice") as HTMLAudioElement;
+    const layerEl = screen.getByTestId("layer-l") as HTMLAudioElement;
+
+    // Main track ends; the layer is still sounding until 1.8s.
+    await act(async () => {
+      audio.currentTime = 1;
+    });
+    await frames(3);
+    expect(screen.getByTestId("playing")).toHaveTextContent("true");
+    expect(Number(screen.getByTestId("head").textContent)).toBeGreaterThanOrEqual(1000);
+    expect(play.mock.contexts).toContain(layerEl);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 900));
+    });
+    await frames(2);
+    expect(screen.getByTestId("playing")).toHaveTextContent("false");
+    expect(screen.getByTestId("head")).toHaveTextContent("1800");
+    play.mockRestore();
   });
 });

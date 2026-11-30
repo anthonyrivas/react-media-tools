@@ -1,4 +1,4 @@
-import type { CSSProperties, DragEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, DragEvent, MutableRefObject, ReactNode, RefObject } from "react";
 import type { EditorClip } from "../../types";
 import { StageWaveform } from "./StageWaveform";
 import type { WaveformPeaks } from "../shared/waveform";
@@ -11,6 +11,7 @@ import {
   EditorShell,
   EditorToolbar,
   EditorTools,
+  ExtraAudioElements,
 } from "../shared/EditorChrome";
 import { Timeline, type TimelineHandle, type TimelineSource } from "../timeline/Timeline";
 
@@ -39,6 +40,9 @@ export function AudioEditorLayout({
   playheadMs,
   totalMs,
   audioRef,
+  layerClips,
+  extraAudioEls,
+  layerTrackHint,
   playheadClip,
   playheadPeaks,
   waveformLocalMs,
@@ -48,6 +52,9 @@ export function AudioEditorLayout({
   timelineRef,
   error,
   onSplit,
+  onSplitAll,
+  selectedOnLayer,
+  onToggleLayer,
   onDuplicate,
   onDelete,
   onUndo,
@@ -69,6 +76,8 @@ export function AudioEditorLayout({
   onFade,
   onFadeEnd,
   onReorder,
+  onMoveAudio,
+  onMoveAudioEnd,
 }: {
   rootRef: RefObject<HTMLDivElement>;
   className?: string;
@@ -100,6 +109,9 @@ export function AudioEditorLayout({
   playheadMs: number;
   totalMs: number;
   audioRef: RefObject<HTMLAudioElement>;
+  layerClips: EditorClip[];
+  extraAudioEls: MutableRefObject<Map<string, HTMLAudioElement>>;
+  layerTrackHint: string;
   playheadClip: EditorClip | null;
   playheadPeaks?: WaveformPeaks;
   waveformLocalMs: number;
@@ -109,6 +121,9 @@ export function AudioEditorLayout({
   timelineRef: RefObject<TimelineHandle>;
   error: string | null;
   onSplit: () => void;
+  onSplitAll: () => void;
+  selectedOnLayer: boolean;
+  onToggleLayer: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   onUndo: () => void;
@@ -130,6 +145,8 @@ export function AudioEditorLayout({
   onFade: (id: string, fadeInMs: number, fadeOutMs: number) => void;
   onFadeEnd: () => void;
   onReorder: (from: number, to: number) => void;
+  onMoveAudio: (id: string, startMs: number) => void;
+  onMoveAudioEnd: () => void;
 }): ReactNode {
   return (
     <EditorShell
@@ -150,11 +167,13 @@ export function AudioEditorLayout({
           canRedo={canRedo}
           showOpenFile={showOpenFile}
           onSplit={onSplit}
+          onSplitAll={onSplitAll}
           onDuplicate={onDuplicate}
           onDelete={onDelete}
           onUndo={onUndo}
           onRedo={onRedo}
           onOpen={onOpen}
+          layer={{ onLayer: selectedOnLayer, disabled: !selected || busy, onClick: onToggleLayer }}
         />
         {showOpenFile && (
           <EditorFileInput fileRef={fileRef} accept="audio/*,.webm,.m4a,.mp3,.ogg,.wav,.aac,.flac" onFiles={onFiles} />
@@ -194,6 +213,7 @@ export function AudioEditorLayout({
         onToggle={onTogglePlay}
       >
         <audio ref={audioRef} className="rmt-editor__audio" preload="auto" aria-hidden="true" />
+        <ExtraAudioElements clips={layerClips} elements={extraAudioEls} />
         {playheadClip && playheadPeaks && (
           <StageWaveform
             peaks={playheadPeaks}
@@ -220,6 +240,11 @@ export function AudioEditorLayout({
         onFade={onFade}
         onFadeEnd={onFadeEnd}
         onReorder={onReorder}
+        onMoveAudio={onMoveAudio}
+        onMoveAudioEnd={onMoveAudioEnd}
+        showAudioTrack
+        audioTrackName="Layer"
+        audioTrackHint={layerTrackHint}
       />
       <EditorError error={error} />
     </EditorShell>

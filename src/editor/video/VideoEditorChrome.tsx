@@ -9,6 +9,7 @@ import {
   EditorShell,
   EditorToolbar,
   EditorTools,
+  ExtraAudioElements,
 } from "../shared/EditorChrome";
 import { Timeline, type TimelineHandle, type TimelineSource } from "../timeline/Timeline";
 import type { VideoMixerView } from "./videoEditorView";
@@ -205,18 +206,7 @@ export function VideoEditorLayout({
         onToggle={onTogglePlay}
       >
         <video ref={videoRef} className="rmt-editor__video" playsInline preload="auto" aria-hidden="true" />
-        {extraAudio.map((clip) => (
-          <audio
-            key={clip.id}
-            className="rmt-editor__audio"
-            ref={(node) => {
-              if (node) extraAudioEls.current.set(clip.id, node);
-              else extraAudioEls.current.delete(clip.id);
-            }}
-            preload="auto"
-            playsInline
-          />
-        ))}
+        <ExtraAudioElements clips={extraAudio} elements={extraAudioEls} />
       </EditorPreviewFrame>
       <Timeline
         ref={timelineRef}

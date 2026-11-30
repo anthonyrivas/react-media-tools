@@ -48,6 +48,14 @@ export type EditorInput = {
   height?: number;
 };
 
+/** Where `AudioEditorHandle.addSource` puts a new clip. */
+export type AddSourceOptions = {
+  /** Place the clip on the layer track so it plays over the main track, instead of appending it. */
+  layer?: boolean;
+  /** Layer start time in ms. Defaults to the playhead. Only used with `layer`. */
+  startMs?: number;
+};
+
 export type EditorClip = {
   id: string;
   sourceId: string;
@@ -58,9 +66,12 @@ export type EditorClip = {
   muted?: boolean;
   fadeInMs?: number;
   fadeOutMs?: number;
-  /** Defaults to `"video"`. Audio-track clips sit under the picture. */
+  /**
+   * Defaults to `"video"` (the magnetic main track, including `AudioEditor`'s).
+   * `"audio"` clips sit on the extra/layer track at `startMs` and mix over the main track.
+   */
   kind?: "video" | "audio";
-  /** Timeline start for audio-track clips. Video clips stay magnetic and ignore this. */
+  /** Timeline start for `kind: "audio"` clips. Main-track clips stay magnetic and ignore this. */
   startMs?: number;
   /** Video clip this audio was unlinked from, if any. */
   linkedClipId?: string;

@@ -5,7 +5,7 @@ In-browser React components for recording and editing media. Nothing is uploaded
 - **`VideoRecorder`** — camera, screen, or camera-on-screen composition, with optional microphone and system audio. Pause, resume, and change sources while a take is running.
 - **`AudioRecorder`** — microphone only. Pause, resume, and get an audio file (`webm` / `m4a`).
 - **`VideoEditor`** — trim, split, reorder, mix clip audio, overlay one extra audio track, and export a new video file on the client.
-- **`AudioEditor`** — the same timeline for audio files: gain, mute, fades, normalize, and export an audio `Blob`.
+- **`AudioEditor`** — the same timeline for audio files, with a layer track for overlapping audio (music under a voice-over, sound effects): gain, mute, fades, normalize, and export a mixed audio `Blob`.
 
 React 18+ is a peer dependency. Recording uses the browser capture APIs. Editing uses [Mediabunny](https://mediabunny.dev) (WebCodecs) for demux, encode, and mux. There is no backend and no `ffmpeg.wasm`.
 
@@ -265,7 +265,7 @@ Keyboard shortcuts apply only after the editor was last clicked, or while focus 
 
 `EditorInput`: `{ file: Blob; id?: string; name?: string; durationMs?: number; width?: number; height?: number }`.
 
-`EditorClip`: `{ id, sourceId, inMs, outMs, volume?, muted?, fadeInMs?, fadeOutMs?, kind?, startMs?, linkedClipId? }` — half-open range on the source. Omitted `kind` is treated as video (magnetic). `kind: "audio"` clips use `startMs` on the extra track. Audio fields are optional; omitted volume is unity.
+`EditorClip`: `{ id, sourceId, inMs, outMs, volume?, muted?, fadeInMs?, fadeOutMs?, kind?, startMs?, linkedClipId? }` — half-open range on the source. Omitted `kind` is treated as the magnetic main track (picture in `VideoEditor`). `kind: "audio"` clips use `startMs` on the extra track (the layer track in `AudioEditor`). Audio fields are optional; omitted volume is unity.
 
 ### Handle
 
@@ -273,7 +273,9 @@ Keyboard shortcuts apply only after the editor was last clicked, or while focus 
 const editorRef = useRef<VideoEditorHandle>(null);
 
 await editorRef.current?.addSource(blob, "Take 1");
+await editorRef.current?.addSource(musicBlob, "Music", { layer: true, startMs: 0 });
 editorRef.current?.split();
+editorRef.current?.toggleLayerSelected();
 editorRef.current?.duplicateSelected();
 editorRef.current?.deleteSelected();
 editorRef.current?.undo();
@@ -309,16 +311,19 @@ editorRef.current?.download();
 />
 ```
 
-Ingest from `AudioRecorder` with `addSource`, drop an audio file, or use Open file. The `sources` prop follows the same identity rules as `VideoEditor`.
+Ingest from `AudioRecorder` with `addSource`, drop an audio file, or use Open file. The `sources` prop follows the same identity rules as `VideoEditor`. New files go on the main track; drop a file on the layer lane, or call `addSource(input, name, { layer: true })`, to play it over the main track.
 
 ### Behavior
 
-- Timeline, trim, split, duplicate, reorder, undo/redo, and zoom match `VideoEditor`’s picture track (clips stay magnetic; there is no extra audio lane). Drag the inner handles on a clip to set linear fade in / fade out (each fade is capped at half the clip).
-- The stage is a waveform of the clip under the playhead, not a video well. Hover (or focus) for play/pause. Preview applies the selected clip’s gain, mute, and fades through the Web Audio API.
+- Two kinds of track, like `VideoEditor`. The **main track** is magnetic: clips play back to back, and you drag them to reorder. The **layer track** sits under it. Layer clips stay at their own start time (drag to slip them; they are not magnetic) and mix over the main track. Overlapping layers stack onto extra rows so they stay selectable. This works the same way as `VideoEditor`’s extra audio track.
+- Trim, split, duplicate, undo/redo, zoom, and trim snapping match `VideoEditor`. Drag the inner handles on a clip to set linear fade in / fade out (each fade is capped at half the clip). Splitting clears the fades at the cut, so they stay on the outer edges.
+- **Move to layer** (L) lifts the selected main-track clip onto the layer track at the time it was playing. Later main-track clips close the gap. Press it again on a layer clip to put it back on the main track at the nearest cut.
+- **Split** (S) cuts the selected layer clip at the playhead, or the main track if no layer clip is selected. **Split all tracks** (Shift+S) cuts every clip under the playhead.
+- The stage is a waveform of the clip under the playhead (a selected layer clip wins over the main track), not a video well. Hover (or focus) for play/pause. Preview mixes the main track and every layer through the Web Audio API, with each clip’s gain, mute, and fades. If layers run past the end of the main track, the playhead keeps going until the last layer ends.
 - Selected-clip mixer: **Mute** (M), **Gain** (0–200%), and **Normalize** (one-shot; sets gain so the clip peaks near −1 dBFS, up to 200%).
-- Export encodes audio only (M4A when WebCodecs allows AAC, otherwise WebM) and calls `onExport`. `ExportResult.width` / `height` are `0`.
+- Export encodes audio only (M4A when WebCodecs allows AAC, otherwise WebM) and calls `onExport`. With layers, it mixes every track and runs to the end of the last clip. `ExportResult.width` / `height` are `0`.
 
-Keyboard shortcuts match `VideoEditor` except **U** (unlink is video-only). **M** mutes the selected clip. **D** duplicates it.
+Keyboard shortcuts match `VideoEditor` except **U** (unlink is video-only). **L** moves the selected clip between the main and layer tracks. **M** mutes the selected clip. **D** duplicates it.
 
 ### Props
 
@@ -341,7 +346,9 @@ Keyboard shortcuts match `VideoEditor` except **U** (unlink is video-only). **M*
 const editorRef = useRef<AudioEditorHandle>(null);
 
 await editorRef.current?.addSource(blob, "Take 1");
+await editorRef.current?.addSource(musicBlob, "Music", { layer: true, startMs: 0 });
 editorRef.current?.split();
+editorRef.current?.toggleLayerSelected();
 editorRef.current?.duplicateSelected();
 editorRef.current?.deleteSelected();
 editorRef.current?.undo();
@@ -353,9 +360,10 @@ editorRef.current?.download();
 
 | Method | Description |
 | --- | --- |
-| `addSource(input, name?)` | `EditorInput` or a `Blob`. Probes the file if duration is omitted. |
-| `split()` | Cut the selected (or playhead) clip in two. Fades stay on the outer edges. |
-| `duplicateSelected()` | Copy the selected clip and insert it after the original. |
+| `addSource(input, name?, options?)` | `EditorInput` or a `Blob`. Probes the file if duration is omitted. Appends to the main track; pass `{ layer: true, startMs? }` (`AddSourceOptions`) to put it on the layer track at `startMs` (default: the playhead). |
+| `split(allTracks?)` | Cut the selected layer clip, or the main track, at the playhead. Pass `true` to cut every clip there. Fades stay on the outer edges. |
+| `toggleLayerSelected()` | Move the selected clip between the main track and the layer track. |
+| `duplicateSelected()` | Copy the selected clip. Main-track copies follow the original; layer copies start when the original ends. |
 | `deleteSelected()` | Remove the selected clip. |
 | `undo()` / `redo()` | Timeline history (trims, fades, and gain drags coalesce while you drag). |
 | `normalizeSelected()` | Set gain from the clip’s sample peak. Unmutes. |
@@ -402,7 +410,7 @@ These are also exported from the package root:
 | `pickAudioMimeType()` | Best `MediaRecorder` MIME for an **audio** take (`audio/webm` or `audio/mp4`). |
 | `extensionForMime(mime)` | `"webm"`, `"mp4"`, `"m4a"`, `"ogg"`, or `"mp3"`. |
 
-Useful types: `RecordingResult`, `AudioRecordingResult`, `ExportResult`, `EditorInput`, `EditorClip`, `CameraOverlay`, `SourceName`, `RecorderStatus`, `BrowserCapabilities`, `VideoRecorderHandle`, `VideoRecorderProps`, `AudioRecorderHandle`, `AudioRecorderProps`, `VideoEditorHandle`, `VideoEditorProps`, `AudioEditorHandle`, `AudioEditorProps`.
+Useful types: `AddSourceOptions`, `RecordingResult`, `AudioRecordingResult`, `ExportResult`, `EditorInput`, `EditorClip`, `CameraOverlay`, `SourceName`, `RecorderStatus`, `BrowserCapabilities`, `VideoRecorderHandle`, `VideoRecorderProps`, `AudioRecorderHandle`, `AudioRecorderProps`, `VideoEditorHandle`, `VideoEditorProps`, `AudioEditorHandle`, `AudioEditorProps`.
 
 ## Browser support
 

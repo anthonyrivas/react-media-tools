@@ -1,8 +1,10 @@
-import type { CSSProperties, DragEvent, ReactNode, RefObject } from "react";
+import type { CSSProperties, DragEvent, MutableRefObject, ReactNode, RefObject } from "react";
+import type { EditorClip } from "../../types";
 import { IconButton } from "../../IconButton";
 import {
   IconDownload,
   IconDuplicate,
+  IconLayers,
   IconMute,
   IconOpen,
   IconPause,
@@ -85,6 +87,7 @@ export function EditorTools({
   onUndo,
   onRedo,
   onOpen,
+  layer,
 }: {
   hasClips: boolean;
   selected: boolean;
@@ -99,6 +102,8 @@ export function EditorTools({
   onUndo: () => void;
   onRedo: () => void;
   onOpen: () => void;
+  /** Move-between-tracks control. `onLayer` is true when the selected clip sits on the layer track. */
+  layer?: { onLayer: boolean; disabled: boolean; onClick: () => void };
 }) {
   return (
     <div className="rmt-editor__tools">
@@ -113,6 +118,16 @@ export function EditorTools({
       <IconButton label="Duplicate" shortcut="D" disabled={!selected} onClick={onDuplicate}>
         <IconDuplicate />
       </IconButton>
+      {layer && (
+        <IconButton
+          label={layer.onLayer ? "Move to main track" : "Move to layer"}
+          shortcut="L"
+          disabled={layer.disabled}
+          onClick={layer.onClick}
+        >
+          <IconLayers />
+        </IconButton>
+      )}
       <IconButton label="Delete" shortcut="Delete" disabled={!selected} onClick={onDelete}>
         <IconTrash />
       </IconButton>
@@ -345,5 +360,31 @@ export function EditorError({ error }: { error: string | null }) {
     <p className="rmt-editor__error" role="alert">
       {error}
     </p>
+  );
+}
+
+/** One hidden `<audio>` per extra/layer clip, registered by clip id for the preview mixer. */
+export function ExtraAudioElements({
+  clips,
+  elements,
+}: {
+  clips: EditorClip[];
+  elements: MutableRefObject<Map<string, HTMLAudioElement>>;
+}) {
+  return (
+    <>
+      {clips.map((clip) => (
+        <audio
+          key={clip.id}
+          className="rmt-editor__audio"
+          ref={(node) => {
+            if (node) elements.current.set(clip.id, node);
+            else elements.current.delete(clip.id);
+          }}
+          preload="auto"
+          playsInline
+        />
+      ))}
+    </>
   );
 }

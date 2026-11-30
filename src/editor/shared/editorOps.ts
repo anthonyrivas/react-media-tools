@@ -2,8 +2,10 @@ import type { EditorClip } from "../../types";
 import { withClampedAudio } from "./audioGain";
 import {
   MIN_CLIP_MS,
+  audioClipStart,
   audioClipsAt,
   audioTrackClips,
+  clipDuration,
   clipStartMs,
   duplicateClip,
   hasDetachedAudio,
@@ -20,6 +22,7 @@ export function splitClipsAtPlayhead(
   selectedId: string | null,
   allTracks: boolean,
   id: () => string,
+  options: { clearInnerFades?: boolean } = {},
 ): {
   clips: EditorClip[];
   nextSelectedId: string | null;
@@ -51,6 +54,15 @@ export function splitClipsAtPlayhead(
   }
 
   if (!replacements.size) return null;
+
+  if (options.clearInnerFades) {
+    for (const [key, parts] of replacements) {
+      replacements.set(key, {
+        left: withClampedAudio({ ...parts.left, fadeOutMs: 0 }),
+        right: withClampedAudio({ ...parts.right, fadeInMs: 0 }),
+      });
+    }
+  }
 
   for (const { left, right } of replacements.values()) {
     if (!isAudioClip(left) || !left.linkedClipId) continue;
@@ -132,6 +144,54 @@ export function unlinkPictureAudio(
       .concat(audio),
     audioId: audio.id,
     picture: clip,
+  };
+}
+
+/**
+ * Lift a magnetic clip onto the layer (extra audio) track, starting where it
+ * played. Later main-track clips close the gap it leaves.
+ */
+export function moveClipToLayer(
+  clips: EditorClip[],
+  clipId: string,
+): { clips: EditorClip[]; clip: EditorClip } | null {
+  const index = clips.findIndex((item) => item.id === clipId);
+  const clip = clips[index];
+  if (!clip || isAudioClip(clip)) return null;
+  const { linkedClipId: _linked, ...rest } = clip;
+  const layered = withClampedAudio({ ...rest, kind: "audio", startMs: clipStartMs(clips, index) });
+  return { clips: [...clips.filter((item) => item.id !== clipId), layered], clip: layered };
+}
+
+/**
+ * Drop a layer clip into the magnetic track at the cut nearest its start time.
+ * Returns where it now starts so the playhead can follow.
+ */
+export function moveClipToMainTrack(
+  clips: EditorClip[],
+  clipId: string,
+): { clips: EditorClip[]; clip: EditorClip; startMs: number } | null {
+  const clip = clips.find((item) => item.id === clipId);
+  if (!clip || !isAudioClip(clip)) return null;
+  const others = clips.filter((item) => item.id !== clipId);
+  const main = videoTrackClips(others);
+  const target = audioClipStart(clip);
+  let insertAt = main.length;
+  let startMs = 0;
+  for (let i = 0; i < main.length; i += 1) {
+    const length = clipDuration(main[i] as EditorClip);
+    if (target < startMs + length / 2) {
+      insertAt = i;
+      break;
+    }
+    startMs += length;
+  }
+  const { kind: _kind, startMs: _start, linkedClipId: _linked, ...rest } = clip;
+  const magnetic = withClampedAudio(rest);
+  return {
+    clips: [...main.slice(0, insertAt), magnetic, ...main.slice(insertAt), ...audioTrackClips(others)],
+    clip: magnetic,
+    startMs,
   };
 }
 

@@ -31,6 +31,8 @@ export type TimelineSource = {
 export type TimelineHandle = {
   zoomBy: (factor: number) => void;
   zoomFit: () => void;
+  /** Timeline time under a viewport x (for drops). */
+  msAtClientX?: (clientX: number) => number;
 };
 
 type TimelineProps = {
@@ -50,6 +52,10 @@ type TimelineProps = {
   onFadeEnd?: () => void;
   onReorder: (from: number, to: number) => void;
   showAudioTrack?: boolean;
+  /** Copy for an empty extra-audio lane. */
+  audioTrackHint?: string;
+  /** Lane name for accessible labels: "<name> track", or "<name> row N" once clips stack. */
+  audioTrackName?: string;
   onMoveAudio?: (id: string, startMs: number) => void;
   onMoveAudioEnd?: () => void;
 };
@@ -72,6 +78,8 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
     onFadeEnd,
     onReorder,
     showAudioTrack = false,
+    audioTrackHint = "Audio track · drop audio or unlink a clip",
+    audioTrackName = "Audio",
     onMoveAudio,
     onMoveAudioEnd,
   },
@@ -87,6 +95,7 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
   }, [extraAudio]);
   const audioRowCount = showAudioTrack ? Math.max(1, packedAudio.rowCount) : 0;
   const {
+    msAtClientX,
     scrollerRef,
     trackRef,
     drag,
@@ -122,7 +131,11 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
     onMoveAudio,
     onMoveAudioEnd,
   });
-  useImperativeHandle(ref, () => ({ zoomBy: (factor) => applyZoom(zoom * factor), zoomFit }), [applyZoom, zoom, zoomFit]);
+  useImperativeHandle(
+    ref,
+    () => ({ zoomBy: (factor) => applyZoom(zoom * factor), zoomFit, msAtClientX }),
+    [applyZoom, msAtClientX, zoom, zoomFit],
+  );
 
   const ticks = useMemo(() => rulerTicks(layoutTotal, pps), [layoutTotal, pps]);
 
@@ -224,13 +237,13 @@ export const Timeline = forwardRef<TimelineHandle, TimelineProps>(function Timel
                 key={`audio-${row}`}
                 className="rmt-timeline__lane rmt-timeline__lane--audio"
                 data-audio-row={row}
-                aria-label={audioRowCount > 1 ? `Audio row ${row + 1}` : "Audio track"}
+                aria-label={audioRowCount > 1 ? `${audioTrackName} row ${row + 1}` : `${audioTrackName} track`}
                 onPointerDown={(event) => {
                   if (event.target === event.currentTarget) beginScrub(event);
                 }}
               >
                 {extraAudio.length === 0 && (
-                  <div className="rmt-timeline__lane-empty">Audio track · drop audio or unlink a clip</div>
+                  <div className="rmt-timeline__lane-empty">{audioTrackHint}</div>
                 )}
                 {extraAudio
                   .filter((clip) => (packedAudio.rowById.get(clip.id) ?? 0) === row)

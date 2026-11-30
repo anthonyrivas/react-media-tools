@@ -4,6 +4,8 @@ import {
   clipsForVideoExport,
   duplicateAfterSelected,
   extraAudioClip,
+  moveClipToLayer,
+  moveClipToMainTrack,
   playheadForTrim,
   removeSelectedClip,
   reorderMagneticClips,
@@ -116,5 +118,59 @@ describe("editorOps", () => {
     expect(payload.height).toBe(360);
     expect(payload.clips[0]).toMatchObject({ muted: true, inMs: 0, outMs: 1000 });
     expect(payload.clips[1]).toMatchObject({ kind: "audio", startMs: 200, muted: false });
+  });
+
+  it("clears the fades at the cut when asked", () => {
+    const clips: EditorClip[] = [
+      { ...picture("v", 0, 2000), fadeInMs: 300, fadeOutMs: 300 },
+      { id: "a", sourceId: "src", inMs: 0, outMs: 2000, kind: "audio", startMs: 0, fadeInMs: 200, fadeOutMs: 200 },
+    ];
+    let n = 0;
+    const result = splitClipsAtPlayhead(clips, 1000, null, true, () => `id${(n += 1)}`, { clearInnerFades: true });
+    const [left, right, layerLeft, layerRight] = result?.clips ?? [];
+    expect(left).toMatchObject({ fadeInMs: 300, fadeOutMs: 0 });
+    expect(right).toMatchObject({ fadeInMs: 0, fadeOutMs: 300 });
+    expect(layerLeft).toMatchObject({ kind: "audio", startMs: 0, fadeInMs: 200, fadeOutMs: 0 });
+    expect(layerRight).toMatchObject({ kind: "audio", startMs: 1000, fadeInMs: 0, fadeOutMs: 200 });
+  });
+
+  it("lifts a main-track clip onto the layer track where it played", () => {
+    const clips: EditorClip[] = [picture("a", 0, 1000), picture("b", 0, 500), picture("c", 0, 800)];
+    const result = moveClipToLayer(clips, "b");
+    expect(result?.clip).toMatchObject({ id: "b", kind: "audio", startMs: 1000 });
+    expect(result?.clips.map((clip) => clip.id)).toEqual(["a", "c", "b"]);
+    expect(moveClipToLayer(result?.clips ?? [], "b")).toBeNull();
+    expect(moveClipToLayer(clips, "missing")).toBeNull();
+  });
+
+  it("drops a layer clip into the main track at the nearest cut", () => {
+    const main = [picture("a", 0, 1000), picture("b", 0, 1000)];
+    const layer = (startMs: number): EditorClip => ({
+      id: "l",
+      sourceId: "src",
+      inMs: 0,
+      outMs: 400,
+      kind: "audio",
+      startMs,
+      linkedClipId: "a",
+    });
+    const other: EditorClip = { id: "o", sourceId: "src", inMs: 0, outMs: 300, kind: "audio", startMs: 0 };
+
+    const early = moveClipToMainTrack([...main, layer(200), other], "l");
+    expect(early?.clips.map((clip) => clip.id)).toEqual(["l", "a", "b", "o"]);
+    expect(early?.startMs).toBe(0);
+    expect(early?.clip.kind).toBeUndefined();
+    expect(early?.clip.startMs).toBeUndefined();
+    expect(early?.clip.linkedClipId).toBeUndefined();
+
+    const middle = moveClipToMainTrack([...main, layer(700)], "l");
+    expect(middle?.clips.map((clip) => clip.id)).toEqual(["a", "l", "b"]);
+    expect(middle?.startMs).toBe(1000);
+
+    const late = moveClipToMainTrack([...main, layer(5000)], "l");
+    expect(late?.clips.map((clip) => clip.id)).toEqual(["a", "b", "l"]);
+    expect(late?.startMs).toBe(2000);
+
+    expect(moveClipToMainTrack(main, "a")).toBeNull();
   });
 });

@@ -1,6 +1,5 @@
 import {
   ALL_FORMATS,
-  AudioBufferSink,
   AudioBufferSource,
   BlobSource,
   BufferTarget,
@@ -15,43 +14,20 @@ import {
   getFirstEncodableVideoCodec,
 } from "mediabunny";
 import { filenameFor } from "../../browser";
-import type { EditorClip, ExportResult } from "../../types";
+import type { ExportResult } from "../../types";
 import { fitContain } from "../../utils";
-import { clipGain, envelopeAt } from "../shared/audioGain";
+import { mixTimelineLengthMs, splitMixClips, writeMixedAudio, type MixClip } from "../shared/audioMix";
 import { rasterizeClip } from "../shared/probe";
 
-export type ExportClip = {
-  file: Blob;
-  inMs: number;
-  outMs: number;
-  volume?: number;
-  muted?: boolean;
-  fadeInMs?: number;
-  fadeOutMs?: number;
-  kind?: "video" | "audio";
-  startMs?: number;
-};
-
-type AudioStem = {
-  timelineStartMs: number;
-  clip: EditorClip;
-  buffer: AudioBuffer;
-};
+export type ExportClip = MixClip;
 
 export function pictureAndExtraClips(clips: ExportClip[]): { picture: ExportClip[]; extras: ExportClip[] } {
-  return {
-    picture: clips.filter((clip) => clip.kind !== "audio"),
-    extras: clips.filter((clip) => clip.kind === "audio"),
-  };
+  const { main, layers } = splitMixClips(clips);
+  return { picture: main, extras: layers };
 }
 
 export function exportTimelineLengthMs(picture: ExportClip[], extras: ExportClip[]): number {
-  const pictureMs = picture.reduce((sum, clip) => sum + clipLengthMs(clip), 0);
-  const extraEndMs = extras.reduce(
-    (max, clip) => Math.max(max, Math.max(0, clip.startMs ?? 0) + clipLengthMs(clip)),
-    0,
-  );
-  return Math.max(pictureMs, extraEndMs);
+  return mixTimelineLengthMs(picture, extras);
 }
 
 async function pickExportMuxer(width: number, height: number) {
@@ -136,8 +112,8 @@ export async function exportTimeline(options: {
     if (audioSource) {
       await writeMixedAudio({
         audioSource,
-        picture,
-        extras,
+        main: picture,
+        layers: extras,
         durationSec: outputTime,
         inputs,
         throwIfAborted,
@@ -259,141 +235,6 @@ async function writePictureClip(
   return Math.max(videoWritten, clipDuration);
 }
 
-async function writeMixedAudio(options: {
-  audioSource: AudioBufferSource;
-  picture: ExportClip[];
-  extras: ExportClip[];
-  durationSec: number;
-  inputs: Input[];
-  throwIfAborted: () => void;
-}): Promise<void> {
-  const { audioSource, picture, extras, durationSec, inputs, throwIfAborted } = options;
-  const stems: AudioStem[] = [];
-  let timelineMs = 0;
-  for (const clip of picture) {
-    throwIfAborted();
-    if (clipGain(clip) > 0) {
-      const buffer = await decodeClipAudio(clip.file, clip.inMs, clip.outMs, inputs);
-      if (buffer) stems.push({ timelineStartMs: timelineMs, clip: asClip(clip), buffer });
-    }
-    timelineMs += clipLengthMs(clip);
-  }
-  for (const clip of extras) {
-    throwIfAborted();
-    if (clipGain(clip) <= 0) continue;
-    const buffer = await decodeClipAudio(clip.file, clip.inMs, clip.outMs, inputs);
-    if (buffer) {
-      stems.push({
-        timelineStartMs: Math.max(0, clip.startMs ?? 0),
-        clip: asClip(clip),
-        buffer,
-      });
-    }
-  }
-
-  const chunkSec = 0.5;
-  for (let t = 0; t < durationSec; t += chunkSec) {
-    throwIfAborted();
-    const dur = Math.min(chunkSec, durationSec - t);
-    const mixed = silentBuffer(dur);
-    const startMs = t * 1000;
-    for (const stem of stems) {
-      mixStem(mixed, startMs, stem);
-    }
-    await audioSource.add(mixed);
-  }
-}
-
-async function decodeClipAudio(
-  file: Blob,
-  inMs: number,
-  outMs: number,
-  inputs: Input[],
-): Promise<AudioBuffer | null> {
-  const decoded = await decodeClip(file);
-  if (!decoded) return null;
-  inputs.push(decoded.input);
-  if (!decoded.audioTrack || !(await decoded.audioTrack.canDecode())) return null;
-  const start = inMs / 1000;
-  const end = Math.max(start + 0.05, outMs / 1000);
-  const sink = new AudioBufferSink(decoded.audioTrack);
-  const chunks: { buffer: AudioBuffer; timestamp: number }[] = [];
-  for await (const chunk of sink.buffers(start, end)) {
-    chunks.push({ buffer: chunk.buffer, timestamp: chunk.timestamp });
-  }
-  if (!chunks[0]) return null;
-  const sampleRate = chunks[0].buffer.sampleRate;
-  const channels = chunks[0].buffer.numberOfChannels;
-  const length = Math.max(1, Math.round((end - start) * sampleRate));
-  const out = new AudioBuffer({ length, numberOfChannels: channels, sampleRate });
-  for (const chunk of chunks) {
-    copyBuffer(out, chunk.buffer, Math.round((chunk.timestamp - start) * sampleRate));
-  }
-  return out;
-}
-
-function mixStem(dest: AudioBuffer, destStartMs: number, stem: AudioStem): void {
-  const destRate = dest.sampleRate;
-  const src = stem.buffer;
-  const srcRate = src.sampleRate;
-  const clipDur = Math.max(0, stem.clip.outMs - stem.clip.inMs);
-  const destEndMs = destStartMs + (dest.length / destRate) * 1000;
-  const stemEndMs = stem.timelineStartMs + clipDur;
-  if (stemEndMs <= destStartMs || stem.timelineStartMs >= destEndMs) return;
-
-  for (let i = 0; i < dest.length; i += 1) {
-    const tMs = destStartMs + (i / destRate) * 1000;
-    const localMs = tMs - stem.timelineStartMs;
-    if (localMs < 0 || localMs >= clipDur) continue;
-    const gain = envelopeAt(stem.clip, localMs);
-    if (gain === 0) continue;
-    const srcIndex = (localMs / 1000) * srcRate;
-    const i0 = Math.floor(srcIndex);
-    if (i0 < 0 || i0 >= src.length) continue;
-    const frac = srcIndex - i0;
-    for (let ch = 0; ch < dest.numberOfChannels; ch += 1) {
-      const srcCh = Math.min(ch, src.numberOfChannels - 1);
-      const channel = src.getChannelData(srcCh);
-      const s0 = channel[i0] ?? 0;
-      const s1 = channel[i0 + 1] ?? s0;
-      const dst = dest.getChannelData(ch);
-      dst[i] = clampSample((dst[i] ?? 0) + (s0 + (s1 - s0) * frac) * gain);
-    }
-  }
-}
-
-function copyBuffer(dest: AudioBuffer, src: AudioBuffer, offset: number): void {
-  const destStart = Math.max(0, offset);
-  const srcStart = offset < 0 ? -offset : 0;
-  const count = Math.min(src.length - srcStart, dest.length - destStart);
-  if (count <= 0) return;
-  const channels = Math.min(dest.numberOfChannels, src.numberOfChannels);
-  for (let ch = 0; ch < channels; ch += 1) {
-    dest.getChannelData(ch).set(src.getChannelData(ch).subarray(srcStart, srcStart + count), destStart);
-  }
-}
-
-function asClip(clip: ExportClip): EditorClip {
-  return {
-    id: "export",
-    sourceId: "export",
-    inMs: clip.inMs,
-    outMs: clip.outMs,
-    volume: clip.volume,
-    muted: clip.muted,
-    fadeInMs: clip.fadeInMs,
-    fadeOutMs: clip.fadeOutMs,
-  };
-}
-
-function clipLengthMs(clip: ExportClip): number {
-  return Math.max(0, clip.outMs - clip.inMs);
-}
-
-function clampSample(value: number): number {
-  return Math.max(-1, Math.min(1, value));
-}
-
 function createCanvas(width: number, height: number): HTMLCanvasElement | OffscreenCanvas {
   if (typeof OffscreenCanvas !== "undefined") {
     return new OffscreenCanvas(width, height);
@@ -402,11 +243,6 @@ function createCanvas(width: number, height: number): HTMLCanvasElement | Offscr
   canvas.width = width;
   canvas.height = height;
   return canvas;
-}
-
-function silentBuffer(durationSec: number, sampleRate = 48000, channels = 2): AudioBuffer {
-  const length = Math.max(1, Math.round(Math.max(durationSec, 0) * sampleRate));
-  return new AudioBuffer({ length, numberOfChannels: channels, sampleRate });
 }
 
 async function decodeClip(file: Blob) {
