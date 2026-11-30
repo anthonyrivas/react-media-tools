@@ -216,4 +216,53 @@ describe("AudioEditor", () => {
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Move to main track" })).toBeInTheDocument());
   });
+
+  it("releases source object URLs when it unmounts", async () => {
+    let count = 0;
+    const create = vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:source-${(count += 1)}`);
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    try {
+      const ref = createRef<AudioEditorHandle>();
+      const { unmount } = render(<AudioEditor ref={ref} />);
+      await ref.current?.addSource({ file: new Blob(["one"], { type: "audio/webm" }), name: "One" });
+      await ref.current?.addSource({ file: new Blob(["two"], { type: "audio/webm" }), name: "Two" });
+      const created = create.mock.results.map((result) => result.value as string);
+      expect(created).toHaveLength(2);
+      expect(revoke).not.toHaveBeenCalled();
+
+      unmount();
+
+      expect(revoke.mock.calls.map(([url]) => url).sort()).toEqual([...created].sort());
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+    }
+  });
+
+  it("releases the URL of a file that finishes loading after unmount", async () => {
+    const create = vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:late");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const { probeMedia } = await import("./shared/probe");
+    let finishProbe: () => void = () => undefined;
+    vi.mocked(probeMedia).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishProbe = () => resolve({ durationMs: 2000, width: 0, height: 0, hasAudio: true, hasVideo: false });
+        }),
+    );
+    try {
+      const ref = createRef<AudioEditorHandle>();
+      const { unmount } = render(<AudioEditor ref={ref} />);
+      const loading = ref.current?.addSource({ file: new Blob(["late"], { type: "audio/webm" }), name: "Late" });
+      unmount();
+      finishProbe();
+      await loading;
+
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(revoke).toHaveBeenCalledWith("blob:late");
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+    }
+  });
 });
