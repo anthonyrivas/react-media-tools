@@ -12,6 +12,7 @@ import {
   removeSelectedClip,
   reorderVideoTrack,
   seekAfterRemove,
+  sourceFileFor,
   splitClipsAtPlayhead,
 } from "../shared/editorOps";
 import { exportAudioTimeline } from "./exportAudio";
@@ -314,7 +315,7 @@ export function useAudioEdits({
       const result = await exportAudioTimeline({
         clips: clips.map((clip) => ({
           ...clip,
-          file: sourceMap[clip.sourceId]?.file ?? new Blob(),
+          file: sourceFileFor(sourceMap, clip),
         })),
         onProgress: setProgress,
       });

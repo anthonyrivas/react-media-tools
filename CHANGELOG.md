@@ -24,6 +24,7 @@ Adds audio layering to `AudioEditor`, the way `VideoEditor` already layers extra
 ### Fixed
 
 - Calling `addSource` again with the same file right after the first call finished (for example, one sound effect on two layers) no longer drops the second clip.
+- Export reports an error (through `onError`) when a clip's source file is not loaded, instead of encoding an empty file in its place and silently dropping that clip from the output.
 
 ## [0.5.0] - 2026-09-22
 
