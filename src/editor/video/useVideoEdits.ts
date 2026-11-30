@@ -57,7 +57,7 @@ type VideoEdits = {
   seek: (ms: number) => number;
   queueScrub: (ms: number) => void;
   connectGraph: () => void;
-  beginBusy: () => () => void;
+  setBusy: (busy: boolean) => void;
   setProgress: (progress: number | null) => void;
   setError: (error: string | null) => void;
   setLastExport: (result: ExportResult | null) => void;
@@ -95,7 +95,7 @@ export function useVideoEdits({
   seek,
   queueScrub,
   connectGraph,
-  beginBusy,
+  setBusy,
   setProgress,
   setError,
   setLastExport,
@@ -311,7 +311,7 @@ export function useVideoEdits({
   const exportVideo = useCallback(async () => {
     if (!videoTrackClips(clips).length || exportingRef.current) return null;
     exportingRef.current = true;
-    const endBusy = beginBusy();
+    setBusy(true);
     setProgress(0);
     setError(null);
     try {
@@ -325,10 +325,10 @@ export function useVideoEdits({
       return null;
     } finally {
       exportingRef.current = false;
-      endBusy();
+      setBusy(false);
       setProgress(null);
     }
-  }, [clips, beginBusy, onExport, report, setError, setLastExport, setProgress, sourceMap]);
+  }, [clips, onExport, report, setBusy, setError, setLastExport, setProgress, sourceMap]);
 
   const download = useCallback(
     (filename?: string) => {

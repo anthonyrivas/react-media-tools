@@ -91,13 +91,13 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
   sourcesRef: MutableRefObject<Record<string, T>>;
   knownIds: MutableRefObject<Set<string>>;
   setSourceMap: Dispatch<SetStateAction<Record<string, T>>>;
-  beginBusy: () => () => void;
+  setBusy: (busy: boolean) => void;
   setError: (error: string | null) => void;
   report: (err: unknown) => void;
   createSource: (item: EditorInput, id: string, index: number, name?: string) => Promise<T>;
   onSource: (source: T, options?: AddSourceOptions) => void;
 }) {
-  const { sourcesRef, knownIds, setSourceMap, beginBusy, setError, report } = options;
+  const { sourcesRef, knownIds, setSourceMap, setBusy, setError, report } = options;
   const createRef = useRef(options.createSource);
   const onSourceRef = useRef(options.onSource);
   createRef.current = options.createSource;
@@ -114,7 +114,7 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
       }
       if (knownIds.current.has(id)) return;
       knownIds.current.add(id);
-      const endBusy = beginBusy();
+      setBusy(true);
       setError(null);
       try {
         const loaded = await createRef.current(item, id, Object.keys(sourcesRef.current).length + 1, name);
@@ -136,10 +136,10 @@ export function useEditorIngest<T extends { id: string; file: Blob; url: string;
         report(err);
         throw err instanceof Error ? err : new Error(String(err));
       } finally {
-        endBusy();
+        setBusy(false);
       }
     },
-    [beginBusy, knownIds, report, setError, setSourceMap, sourcesRef],
+    [knownIds, report, setBusy, setError, setSourceMap, sourcesRef],
   );
 
   useEffect(() => {

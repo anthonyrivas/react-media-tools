@@ -49,7 +49,7 @@ type AudioEdits = {
   syncToPlayhead: (ms: number, autoplay: boolean) => Promise<void>;
   seek: (ms: number) => number;
   queueScrub: (ms: number) => void;
-  beginBusy: () => () => void;
+  setBusy: (busy: boolean) => void;
   setProgress: (progress: number | null) => void;
   setError: (error: string | null) => void;
   setLastExport: (result: ExportResult | null) => void;
@@ -81,7 +81,7 @@ export function useAudioEdits({
   syncToPlayhead,
   seek,
   queueScrub,
-  beginBusy,
+  setBusy,
   setProgress,
   setError,
   setLastExport,
@@ -310,7 +310,7 @@ export function useAudioEdits({
   const exportAudio = useCallback(async () => {
     if (!clips.length || exportingRef.current) return null;
     exportingRef.current = true;
-    const endBusy = beginBusy();
+    setBusy(true);
     setProgress(0);
     setError(null);
     try {
@@ -329,10 +329,10 @@ export function useAudioEdits({
       return null;
     } finally {
       exportingRef.current = false;
-      endBusy();
+      setBusy(false);
       setProgress(null);
     }
-  }, [clips, beginBusy, onExport, report, setError, setLastExport, setProgress, sourceMap]);
+  }, [clips, onExport, report, setBusy, setError, setLastExport, setProgress, sourceMap]);
 
   const download = useCallback(
     (filename?: string) => {

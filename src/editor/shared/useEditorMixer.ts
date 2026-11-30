@@ -16,7 +16,7 @@ export type EditorMixer = {
   recordHistory: () => void;
   patchClip: (id: string, patch: Partial<EditorClip>) => void;
   report: (err: unknown) => void;
-  beginBusy: () => () => void;
+  setBusy: (busy: boolean) => void;
   setError: (message: string | null) => void;
   canMix?: (clip: EditorClip) => boolean;
 };
@@ -67,7 +67,7 @@ export function useEditorMixer(opts: EditorMixer) {
       recordHistory,
       patchClip,
       report,
-      beginBusy,
+      setBusy,
       setError,
       canMix,
     } = optsRef.current;
@@ -75,7 +75,7 @@ export function useEditorMixer(opts: EditorMixer) {
     const file = clip ? sourcesRef.current[clip.sourceId]?.file : undefined;
     if (!clip || !file) return;
     if (canMix && !canMix(clip)) return;
-    const endBusy = beginBusy();
+    setBusy(true);
     setError(null);
     try {
       const peak = await measureClipPeak(file, clip.inMs, clip.outMs);
@@ -85,7 +85,7 @@ export function useEditorMixer(opts: EditorMixer) {
     } catch (err) {
       report(err);
     } finally {
-      endBusy();
+      setBusy(false);
     }
   }, []);
 
