@@ -24,7 +24,7 @@ Adds audio layering to `AudioEditor`, the way `VideoEditor` already layers extra
 ### Fixed
 
 - Calling `addSource` again with the same file right after the first call finished (for example, one sound effect on two layers) no longer drops the second clip.
-- `VideoEditor` and `AudioEditor` release the object URLs of loaded files when they unmount, including a file that finishes loading after unmount. Before, every loaded file stayed in memory for the life of the page.
+- `VideoEditor` and `AudioEditor` stay busy until every running load, normalize, and export has finished. Before, a file that finished loading during an export re-enabled Export mid-encode. Calling `exportVideo()` / `exportAudio()` while an export is running now returns `null` instead of starting a second encode.
 
 ## [0.5.0] - 2026-09-22
 

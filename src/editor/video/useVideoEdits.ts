@@ -104,6 +104,8 @@ export function useVideoEdits({
   onExport,
 }: VideoEdits) {
   const trimBeforeRef = useRef<EditorSnapshot | null>(null);
+  // Guards the imperative export too, which the disabled button does not cover.
+  const exportingRef = useRef(false);
   const moveBeforeRef = useRef<EditorSnapshot | null>(null);
 
   const appendClip = useCallback(
@@ -307,7 +309,8 @@ export function useVideoEdits({
   }, [clipsRef, forgetThumb, playheadRef, recordHistory, seek, selectedIdRef, setClips, setSelectedId]);
 
   const exportVideo = useCallback(async () => {
-    if (!videoTrackClips(clips).length) return null;
+    if (!videoTrackClips(clips).length || exportingRef.current) return null;
+    exportingRef.current = true;
     setBusy(true);
     setProgress(0);
     setError(null);
@@ -321,6 +324,7 @@ export function useVideoEdits({
       report(err);
       return null;
     } finally {
+      exportingRef.current = false;
       setBusy(false);
       setProgress(null);
     }
